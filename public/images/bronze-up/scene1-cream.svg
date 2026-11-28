@@ -1,0 +1,59 @@
+<svg width="1920" height="1080" viewBox="0 0 1920 1080" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1920" y2="1080" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F7F0E7"/>
+      <stop offset="0.5" stop-color="#F1E4D0"/>
+      <stop offset="1" stop-color="#E9D5AE"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(960 540) rotate(90) scale(620 1100)">
+      <stop stop-color="#F4D7A1" stop-opacity="0.8"/>
+      <stop offset="0.4" stop-color="#D1A35A" stop-opacity="0.3"/>
+      <stop offset="1" stop-color="#F7F0E7" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="300" y1="520" x2="1620" y2="520" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F1D39D"/>
+      <stop offset="0.2" stop-color="#D8A95A"/>
+      <stop offset="0.5" stop-color="#C2872F"/>
+      <stop offset="0.8" stop-color="#F1D39D"/>
+      <stop offset="1" stop-color="#B7771A"/>
+    </linearGradient>
+    <filter id="blurGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="22"/>
+    </filter>
+  </defs>
+
+  <rect width="1920" height="1080" fill="url(#bg)"/>
+  <rect width="1920" height="1080" fill="url(#glow)"/>
+
+  <g opacity="0.55">
+    <circle cx="390" cy="230" r="130" fill="#F2D9A4" filter="url(#blurGlow)"/>
+    <circle cx="1330" cy="860" r="160" fill="#D7A761" filter="url(#blurGlow)"/>
+    <circle cx="1500" cy="240" r="90" fill="#E8C892" filter="url(#blurGlow)"/>
+  </g>
+
+  <g opacity="0.24">
+    <path d="M176 730C320 650 420 608 566 620C710 632 823 700 975 715C1128 729 1284 680 1442 608C1557 556 1679 512 1810 520" stroke="url(#gold)" stroke-width="3" stroke-linecap="round"/>
+    <path d="M180 342C351 290 467 309 598 340C753 376 868 434 990 435C1112 436 1238 392 1388 332C1537 272 1672 262 1764 282" stroke="url(#gold)" stroke-width="3" stroke-linecap="round"/>
+  </g>
+
+  <g>
+    <rect x="602" y="210" width="716" height="220" rx="28" fill="rgba(255,255,255,0.12)" stroke="url(#gold)" stroke-width="2"/>
+    <rect x="640" y="258" width="640" height="132" rx="20" fill="rgba(255,255,255,0.10)"/>
+
+    <g transform="translate(960 430)">
+      <path d="M-160 0C-136 -32 -96 -52 -60 -58C-22 -66 20 -62 55 -42C90 -21 120 3 146 30C120 65 73 96 22 106C-29 116 -82 107 -121 87C-157 68 -184 34 -188 0C-188 0 -178 0 -160 0Z" fill="url(#gold)" opacity="0.85"/>
+      <path d="M-130 15C-98 0 -66 -7 -42 -10C-5 -14 40 -8 68 15C89 31 110 60 112 80C84 93 49 101 7 103C-36 105 -84 96 -111 78C-129 67 -141 48 -140 31C-138 27 -136 21 -130 15Z" fill="#B87D20" opacity="0.45"/>
+    </g>
+
+    <g transform="translate(960 320)">
+      <text x="0" y="0" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="128" font-weight="700" letter-spacing="12" fill="#3E2A1C">BRONZE</text>
+      <text x="0" y="126" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="120" font-weight="700" letter-spacing="8" fill="#B8792C">UP</text>
+    </g>
+
+    <g transform="translate(960 640)">
+      <line x1="-220" y1="0" x2="220" y2="0" stroke="url(#gold)" stroke-width="3"/>
+      <text x="0" y="58" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="52" font-weight="600" letter-spacing="4" fill="#4B3324">BRONZEAMENTO ARTIFICIAL</text>
+      <text x="0" y="126" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="26" letter-spacing="3" fill="#5A3D2B" opacity="0.9">NO CORAÇÃO DO PARQUE SÃO DOMINGOS</text>
+    </g>
+  </g>
+</svg>

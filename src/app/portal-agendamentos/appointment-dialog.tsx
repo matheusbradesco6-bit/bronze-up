@@ -1,0 +1,295 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Ban, CalendarDays, X } from "lucide-react";
+import BlockAgendaForm from "./block-agenda-form";
+import ServiceForm from "./service-form";
+import type { PortalService } from "./portal-service";
+import type { PortalAppointmentDetail } from "./portal-appointment";
+
+type AppointmentDialogProps = {
+  date: string;
+  time: string;
+  onClose: () => void;
+  onSaved: (date: string) => void;
+  onBlockSaved: () => void;
+  editing?: PortalAppointmentDetail;
+};
+
+const fieldClass = "w-full min-w-0 rounded-lg border border-[#d9dce1] bg-white px-3 py-2.5 text-base text-[#333] outline-none focus:border-[#11a7c0] sm:text-sm";
+const labelClass = "text-sm font-semibold text-[#333] sm:text-right";
+const presetDurations = [30, 60, 75, 90];
+
+export default function AppointmentDialog({ date, time, onClose, onSaved, onBlockSaved, editing }: AppointmentDialogProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [activeTab, setActiveTab] = useState<"appointment" | "block">("appointment");
+  const [showServiceForm, setShowServiceForm] = useState(false);
+  const [serviceRows, setServiceRows] = useState(() => editing ? editing.services.map((_, index) => index) : [0]);
+  const [serviceValues, setServiceValues] = useState<Record<number, string>>(() => Object.fromEntries(editing?.services.map((service, index) => [index, service.id]) ?? []));
+  const [services, setServices] = useState<PortalService[]>([]);
+  const [serviceError, setServiceError] = useState("");
+  const [serviceNotice, setServiceNotice] = useState("");
+  const [loadingServices, setLoadingServices] = useState(true);
+  const nextServiceId = useRef(editing?.services.length ?? 1);
+  const savingRef = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [savingBlock, setSavingBlock] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [packageChoice, setPackageChoice] = useState<"no" | "yes">("no");
+  const [durationChoice, setDurationChoice] = useState(() => editing ? (presetDurations.includes(editing.durationMinutes) ? String(editing.durationMinutes) : "manual") : "");
+  const [manualDuration, setManualDuration] = useState(() => editing && !presetDurations.includes(editing.durationMinutes) ? String(editing.durationMinutes) : "");
+
+  async function saveAppointment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (savingRef.current) return;
+    if (packageChoice === "yes") {
+      setSaveError("O agendamento de pacotes ainda não está disponível.");
+      return;
+    }
+    const data = new FormData(event.currentTarget);
+    const customerName = String(data.get("customerName") ?? "").trim();
+    if (!customerName) {
+      setSaveError("Informe o nome do cliente.");
+      return;
+    }
+    savingRef.current = true;
+    setSaving(true);
+    setSaveError("");
+    try {
+      const payload = {
+        ...(editing ? { id: editing.id } : {}),
+        customerName,
+        phone: String(data.get("phone") ?? "").trim(),
+        email: String(data.get("email") ?? "").trim(),
+        birthDate: String(data.get("birthDate") ?? "") || null,
+        notes: String(data.get("notes") ?? "").trim(),
+        date: data.get("date"),
+        time: data.get("time"),
+        durationMinutes: Number(durationChoice === "manual" ? manualDuration : durationChoice),
+        moonBath: data.get("moonBath") === "yes" ? true : data.get("moonBath") === "no" ? false : null,
+        serviceIds: data.getAll("serviceIds"),
+      };
+      const send = (confirmedClientId?: string) => fetch("/api/portal-agendamentos", {
+        method: editing ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...payload, confirmedClientId }),
+      });
+      let response = await send();
+      let result = await response.json();
+      if (!editing && response.status === 409 && result.client && typeof result.client.id === "string" && typeof result.client.name === "string") {
+        if (!window.confirm(`O telefone já pertence a "${result.client.name}". É a mesma pessoa que "${customerName}"?`)) {
+          setSaveError("Agendamento não salvo. Confira o nome e o telefone.");
+          return;
+        }
+        response = await send(result.client.id);
+        result = await response.json();
+      }
+      if (!response.ok) {
+        setSaveError(result.error || "Não foi possível salvar o agendamento.");
+        return;
+      }
+      onSaved(String(data.get("date")));
+      dialogRef.current?.close();
+    } catch (error) {
+      console.error("Falha na comunicação ao salvar agendamento:", error);
+      setSaveError("Não foi possível confirmar o salvamento. Verifique a listagem antes de tentar novamente.");
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
+
+  const loadServices = useCallback(async (signal?: AbortSignal) => {
+      setLoadingServices(true);
+      setServiceError("");
+      const request = new AbortController();
+      const cancel = () => request.abort();
+      signal?.addEventListener("abort", cancel, { once: true });
+      const timeout = window.setTimeout(() => request.abort(), 15000);
+      try {
+        const response = await fetch("/api/portal-servicos", { cache: "no-store", signal: request.signal });
+        const result = await response.json();
+        if (!response.ok) {
+          setServiceError(result.error || "Não foi possível carregar os serviços.");
+          return;
+        }
+        setServices(result.services);
+      } catch (error) {
+        if (!signal?.aborted) {
+          console.error("Falha na comunicação ao carregar serviços:", error);
+          setServiceError(request.signal.aborted ? "A consulta demorou demais. Verifique a conexão e tente novamente." : "Não foi possível carregar os serviços. Verifique a conexão.");
+        }
+      } finally {
+        window.clearTimeout(timeout);
+        signal?.removeEventListener("abort", cancel);
+        if (!signal?.aborted) setLoadingServices(false);
+      }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadServices(controller.signal);
+    return () => controller.abort();
+  }, [loadServices]);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      onClose={onClose}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          if (!savingRef.current && !savingBlock) dialogRef.current?.close();
+        }
+      }}
+      aria-label="Agenda"
+      className="m-auto max-h-[90dvh] w-[min(95vw,1100px)] max-w-[95vw] overflow-y-auto rounded-xl bg-[#fafafa] text-[#333] shadow-2xl backdrop:bg-black/50"
+    >
+      <header className="flex items-center justify-between bg-[#333] px-2 pt-2">
+        <div className="flex min-w-0 items-end">
+          <button type="button" disabled={saving || savingBlock} aria-pressed={activeTab === "appointment"} onClick={() => { setActiveTab("appointment"); setShowServiceForm(false); }} className={`flex items-center gap-2 rounded-t-lg border-t-4 px-3 py-3 text-sm font-semibold sm:px-4 ${activeTab === "appointment" ? "border-[#18a9c2] bg-[#fafafa] text-[#a87324]" : "border-transparent text-white/80 hover:bg-white/10"}`}>
+            <CalendarDays className="size-5" /> Agendar
+          </button>
+          {!editing && <button type="button" disabled={saving || savingBlock} aria-pressed={activeTab === "block"} onClick={() => { setActiveTab("block"); setShowServiceForm(false); }} className={`flex items-center gap-2 rounded-t-lg border-t-4 px-3 py-3 text-sm font-semibold sm:px-4 ${activeTab === "block" ? "border-[#18a9c2] bg-[#fafafa] text-[#168ec8]" : "border-transparent text-white/80 hover:bg-white/10"}`}>
+            <Ban className="size-5" /> Bloquear
+          </button>}
+        </div>
+        <button type="button" disabled={saving || savingBlock} aria-label="Fechar" onClick={() => dialogRef.current?.close()} className="mb-2 mr-2 grid size-9 place-items-center rounded-full bg-white text-[#333] hover:bg-[#eee]">
+          <X className="size-5" />
+        </button>
+      </header>
+
+      <div className="px-5 py-7 sm:px-8">
+        <div hidden={activeTab !== "appointment" || showServiceForm}>
+        <form onSubmit={saveAppointment}>
+          <div className="grid gap-6 lg:grid-cols-2 lg:gap-10">
+            <div className="grid content-start gap-5">
+              <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
+                <label htmlFor="appointment-date" className={labelClass}>Data:</label>
+                <input id="appointment-date" name="date" type="date" required defaultValue={date} className={fieldClass} />
+              </div>
+              <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
+                <label htmlFor="appointment-customer" className={labelClass}>Nome cliente*:</label>
+                <input id="appointment-customer" name="customerName" type="text" maxLength={120} autoComplete="off" required defaultValue={editing?.customerName} placeholder="Nome do cliente" className={fieldClass} />
+              </div>
+              <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
+                <label htmlFor="appointment-phone" className={labelClass}>Telefone:</label>
+                <div className="flex overflow-hidden rounded-lg border border-[#d9dce1] bg-white focus-within:border-[#11a7c0]">
+                  <span className="flex items-center border-r border-[#d9dce1] px-3 text-sm text-[#555]">🇧🇷 +55</span>
+                  <input id="appointment-phone" name="phone" type="tel" maxLength={40} autoComplete="off" defaultValue={editing?.phone} placeholder="(00) 00000-0000" className="min-w-0 flex-1 px-3 py-2.5 text-base outline-none sm:text-sm" />
+                </div>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
+                <label htmlFor="appointment-email" className={labelClass}>E-mail:</label>
+                <input id="appointment-email" name="email" type="email" maxLength={254} autoComplete="email" defaultValue={editing?.email} placeholder="Digite o e-mail" className={fieldClass} />
+              </div>
+              <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
+                <label htmlFor="appointment-birth-date" className={labelClass}>Data de nascimento:</label>
+                <input id="appointment-birth-date" name="birthDate" type="date" min="0001-01-01" max="9999-12-31" defaultValue={editing?.birthDate ?? ""} className={fieldClass} />
+              </div>
+              <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-start">
+                <label htmlFor="appointment-notes" className={`${labelClass} sm:pt-3`}>Observações:</label>
+                <textarea id="appointment-notes" name="notes" rows={3} maxLength={2000} defaultValue={editing?.notes} placeholder="Opcional" className={fieldClass} />
+              </div>
+              <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-start">
+                <span className={labelClass}>Lembrete:</span>
+                <label className="flex items-center gap-2 text-sm text-[#999]">
+                  <input type="checkbox" disabled /> Enviar lembrete via WhatsApp
+                </label>
+              </div>
+            </div>
+
+            <div className="grid content-start gap-5">
+              <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-start">
+                <div className="sm:pt-3 sm:text-right">
+                  <label htmlFor="appointment-service" className={labelClass}>Serviço*:</label>
+                  <button type="button" disabled={loadingServices} onClick={() => setShowServiceForm(true)} className="mt-1 block text-sm font-medium text-[#398dcc] hover:text-[#2373b2] disabled:opacity-50 sm:ml-auto">
+                    + Criar serviço
+                  </button>
+                </div>
+                <div className="grid gap-2">
+                  {serviceRows.map((id, index) => (
+                    <div key={id} className="flex gap-2">
+                      <select id={index === 0 ? "appointment-service" : `appointment-service-${id}`} name="serviceIds" aria-label={index === 0 ? undefined : `Serviço ${index + 1}`} required value={serviceValues[id] ?? ""} onChange={(event) => setServiceValues((current) => ({ ...current, [id]: event.target.value }))} disabled={loadingServices || !!serviceError} className={`${fieldClass} min-w-0 disabled:bg-[#f2f2f2] disabled:text-[#777]`}>
+                        <option value="">{loadingServices ? "Carregando serviços..." : "Selecione o serviço"}</option>
+                        {editing?.services.filter((service, index, list) => list.findIndex((item) => item.id === service.id) === index && service.id === serviceValues[id] && !services.some((item) => item.id === service.id)).map((service) => <option key={service.id} value={service.id}>{service.name} (excluído)</option>)}
+                        {services.map((service) => <option key={service.id} value={service.id}>{service.name}</option>)}
+                      </select>
+                      {index > 0 && (
+                        <button type="button" aria-label={`Remover serviço ${index + 1}`} onClick={() => setServiceRows((rows) => rows.filter((row) => row !== id))} className="grid shrink-0 place-items-center rounded-lg bg-[#ef5659] px-4 text-white hover:bg-[#d84447]">
+                          <X className="size-5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  <button type="button" disabled={serviceRows.length >= 20} onClick={() => { const id = nextServiceId.current++; setServiceRows((rows) => [...rows, id]); }} className="w-full rounded-lg bg-[#10a9bf] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0e98ad] disabled:opacity-50">
+                    + Adicionar Serviço
+                  </button>
+                  <label htmlFor="appointment-package" className="mt-2 text-sm font-semibold">É pacote?</label>
+                  <select id="appointment-package" value={packageChoice} onChange={(event) => setPackageChoice(event.target.value === "yes" ? "yes" : "no")} className={fieldClass}>
+                    <option value="no">Não — atendimento avulso</option>
+                    <option value="yes">Sim — pacote</option>
+                  </select>
+                  {packageChoice === "yes" && <p role="status" className="text-sm text-[#72571f]">A contagem automática de sessões ainda não está disponível. O agendamento de pacotes não pode ser salvo por enquanto.</p>}
+                  {serviceError && <p role="alert" className="text-xs text-red-700">{serviceError} <button type="button" className="underline" onClick={() => void loadServices()}>Tentar novamente</button></p>}
+                  {serviceNotice && <p role="status" className="text-xs text-green-700">{serviceNotice}</p>}
+                </div>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
+                <label htmlFor="appointment-time" className={labelClass}>Hora*:</label>
+                <input id="appointment-time" name="time" type="time" step={900} required defaultValue={time} className={fieldClass} />
+              </div>
+              <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
+                <label htmlFor="appointment-duration" className={labelClass}>Tempo do atendimento*:</label>
+                <div className="grid gap-2">
+                  <select id="appointment-duration" required value={durationChoice} onChange={(event) => setDurationChoice(event.target.value)} className={fieldClass}>
+                    <option value="">Selecione o tempo de atendimento</option>
+                    {presetDurations.map((minutes) => <option key={minutes} value={minutes}>{minutes} minutos</option>)}
+                    <option value="manual">Informar outro tempo</option>
+                  </select>
+                  {durationChoice === "manual" && <div>
+                    <label htmlFor="appointment-duration-manual" className="mb-1 block text-sm">Tempo em minutos (1 a 1.440):</label>
+                    <input id="appointment-duration-manual" type="number" min={1} max={1440} step={1} required value={manualDuration} onChange={(event) => setManualDuration(event.target.value)} className={fieldClass} />
+                  </div>}
+                </div>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
+                <span id="moon-bath-label" className={labelClass}>Banho de lua:</span>
+                <div role="radiogroup" aria-labelledby="moon-bath-label" className="flex flex-wrap items-center gap-4 text-sm">
+                  <label className="flex items-center gap-2"><input type="radio" name="moonBath" value="yes" defaultChecked={editing?.moonBath === true} /> Sim</label>
+                  <label className="flex items-center gap-2"><input type="radio" name="moonBath" value="no" defaultChecked={editing?.moonBath === false} /> Não</label>
+                  <label className="flex items-center gap-2"><input type="radio" name="moonBath" value="unspecified" /> Não informado</label>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {saveError && <p role="alert" className="mt-4 text-sm text-red-700">{saveError}</p>}
+          <div className="mt-8 flex justify-center gap-2 border-t border-[#e4e4e4] pt-6">
+            <button type="button" disabled={saving} onClick={() => dialogRef.current?.close()} className="rounded-lg border border-[#dedede] bg-white px-5 py-3 text-sm font-semibold text-[#333] hover:bg-[#f5f5f5]">
+              Fechar
+            </button>
+            <button type="submit" disabled={saving || loadingServices || !!serviceError || packageChoice === "yes"} className="rounded-lg bg-[#10a9bf] px-5 py-3 text-sm font-semibold text-white hover:bg-[#0e98ad] disabled:cursor-not-allowed disabled:opacity-50">
+              {saving ? "Salvando..." : "Salvar"}
+            </button>
+          </div>
+        </form>
+        </div>
+        {showServiceForm && activeTab === "appointment" && <ServiceForm onBack={() => setShowServiceForm(false)} onSaved={(service) => {
+          setServices((current) => [...current.filter((item) => item.id !== service.id), service].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")));
+          setServiceNotice("Serviço cadastrado com sucesso.");
+          setShowServiceForm(false);
+          void loadServices();
+        }} />}
+        {activeTab === "block" && (
+          <BlockAgendaForm date={date} time={time} onSaved={onBlockSaved} onSavingChange={setSavingBlock} onClose={() => dialogRef.current?.close()} />
+        )}
+      </div>
+    </dialog>
+  );
+}

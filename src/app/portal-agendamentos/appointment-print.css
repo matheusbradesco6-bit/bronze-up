@@ -1,0 +1,47 @@
+.portal-print-report {
+  display: none;
+}
+
+@media print {
+  body > :not(.portal-print-report) {
+    display: none !important;
+  }
+
+  body > .portal-print-report {
+    display: block;
+    color: #000;
+    font: 10pt Arial, sans-serif;
+  }
+
+  .portal-print-report h1 {
+    margin: 0 0 12pt;
+    font-size: 16pt;
+  }
+
+  .portal-print-report p {
+    margin: 0 0 8pt;
+    overflow-wrap: anywhere;
+  }
+
+  .portal-print-report table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+
+  .portal-print-report th,
+  .portal-print-report td {
+    border: 1px solid #999;
+    padding: 5pt;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  .portal-print-report thead {
+    display: table-header-group;
+  }
+
+  .portal-print-report tr {
+    break-inside: avoid;
+  }
+}

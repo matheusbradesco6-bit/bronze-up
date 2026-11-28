@@ -1,0 +1,13 @@
+.env*
+.vercel
+.git
+.next
+.npm-cache
+node_modules
+out
+*.log
+*.tsbuildinfo
+.DS_Store
+$PWD
+/supabase
+tests

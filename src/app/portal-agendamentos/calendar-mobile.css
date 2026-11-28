@@ -1,0 +1,9 @@
+.portal-time-grid {
+  --quarter-height: 44px;
+}
+
+@media (min-width: 768px) {
+  .portal-time-grid {
+    --quarter-height: 20px;
+  }
+}
