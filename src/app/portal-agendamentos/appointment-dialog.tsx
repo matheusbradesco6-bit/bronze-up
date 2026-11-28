@@ -263,7 +263,7 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
                 <div role="radiogroup" aria-labelledby="moon-bath-label" className="flex flex-wrap items-center gap-4 text-sm">
                   <label className="flex items-center gap-2"><input type="radio" name="moonBath" value="yes" defaultChecked={editing?.moonBath === true} /> Sim</label>
                   <label className="flex items-center gap-2"><input type="radio" name="moonBath" value="no" defaultChecked={editing?.moonBath === false} /> Não</label>
-                  <label className="flex items-center gap-2"><input type="radio" name="moonBath" value="unspecified" /> Não informado</label>
+                  <label className="flex items-center gap-2"><input type="radio" name="moonBath" value="unspecified" defaultChecked={editing?.moonBath === null} /> Não informado</label>
                 </div>
               </div>
             </div>

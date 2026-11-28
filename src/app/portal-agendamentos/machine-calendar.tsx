@@ -77,6 +77,7 @@ export function OtherAppointments({ date, appointments, canceling, onCancel, onE
             <p className="font-bold">{appointment.customerName}</p>
             <p>{appointment.services.map((service) => service.name).join(", ")}</p>
             <p>Banho de lua: {appointment.moonBath === null ? "Não informado" : appointment.moonBath ? "Sim" : "Não"}</p>
+            {appointment.notes && <p className="break-words italic">Obs.: {appointment.notes}</p>}
           </li>
         ))}
       </ul>

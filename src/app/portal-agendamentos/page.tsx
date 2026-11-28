@@ -220,12 +220,9 @@ export default function BookingPortalPage() {
   function moveDate(direction: -1 | 1) {
     setSelectedDate((current) => {
       if (!current) return current;
-      if (view === "monthly") {
-        const first = new Date(current.getFullYear(), current.getMonth() + direction, 1);
-        const lastDay = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
-        return new Date(first.getFullYear(), first.getMonth(), Math.min(current.getDate(), lastDay));
-      }
-      return new Date(current.getFullYear(), current.getMonth(), current.getDate() + direction * (view === "weekly" ? 7 : 1));
+      const first = new Date(current.getFullYear(), current.getMonth() + direction, 1);
+      const lastDay = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+      return new Date(first.getFullYear(), first.getMonth(), Math.min(current.getDate(), lastDay));
     });
   }
 
@@ -365,21 +362,11 @@ export default function BookingPortalPage() {
         <aside className="hidden shrink-0 border-b border-[#d7d7d7] bg-[#f7f7f7] p-3 md:block md:w-[190px] md:border-b-0 md:border-r md:p-2">
           <section aria-label="Calendário do mês" className="rounded-lg bg-white p-2 shadow-sm">
             <div className="mb-2 flex items-center justify-between">
-              <button type="button" aria-label="Mês anterior" onClick={() => setSelectedDate((current) => {
-                if (!current) return current;
-                const first = new Date(current.getFullYear(), current.getMonth() - 1, 1);
-                const lastDay = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
-                return new Date(first.getFullYear(), first.getMonth(), Math.min(current.getDate(), lastDay));
-              })} className="rounded p-1 hover:bg-[#f1f1f1]"><ChevronLeft className="size-4" /></button>
+              <button type="button" aria-label="Mês anterior" onClick={() => moveDate(-1)} className="rounded p-1 hover:bg-[#f1f1f1]"><ChevronLeft className="size-4" /></button>
               <p className="text-sm font-semibold capitalize">
                 {selectedDate?.toLocaleDateString("pt-BR", { month: "long", year: "numeric" }) ?? "Carregando..."}
               </p>
-              <button type="button" aria-label="Próximo mês" onClick={() => setSelectedDate((current) => {
-                if (!current) return current;
-                const first = new Date(current.getFullYear(), current.getMonth() + 1, 1);
-                const lastDay = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
-                return new Date(first.getFullYear(), first.getMonth(), Math.min(current.getDate(), lastDay));
-              })} className="rounded p-1 hover:bg-[#f1f1f1]"><ChevronRight className="size-4" /></button>
+              <button type="button" aria-label="Próximo mês" onClick={() => moveDate(1)} className="rounded p-1 hover:bg-[#f1f1f1]"><ChevronRight className="size-4" /></button>
             </div>
             <div className="grid grid-cols-7 gap-y-1 text-center">
               {weekdays.map((day) => (
@@ -432,8 +419,8 @@ export default function BookingPortalPage() {
               <span className="hidden capitalize sm:inline">
                 {view === "weekly" ? weekLabel : view === "monthly" ? selectedDate?.toLocaleDateString("pt-BR", { month: "long", year: "numeric" }) ?? "Carregando..." : selectedDate?.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) ?? "Carregando..."}
               </span>
-              <button type="button" aria-label={view === "weekly" ? "Semana anterior" : view === "monthly" ? "Mês anterior" : "Dia anterior"} onClick={() => moveDate(-1)} className="grid size-11 place-items-center rounded hover:bg-white/10 sm:size-auto sm:p-1"><ChevronLeft className="size-4" /></button>
-              <button type="button" aria-label={view === "weekly" ? "Próxima semana" : view === "monthly" ? "Próximo mês" : "Próximo dia"} onClick={() => moveDate(1)} className="grid size-11 place-items-center rounded hover:bg-white/10 sm:size-auto sm:p-1"><ChevronRight className="size-4" /></button>
+              <button type="button" aria-label="Mês anterior" onClick={() => moveDate(-1)} className="grid size-11 place-items-center rounded hover:bg-white/10 sm:size-auto sm:p-1"><ChevronLeft className="size-4" /></button>
+              <button type="button" aria-label="Próximo mês" onClick={() => moveDate(1)} className="grid size-11 place-items-center rounded hover:bg-white/10 sm:size-auto sm:p-1"><ChevronRight className="size-4" /></button>
               <button type="button" onClick={() => setSelectedDate(new Date())} className="min-h-11 rounded px-2 hover:bg-white/10 sm:min-h-0 sm:py-1">Hoje</button>
             </div>
           </div>
