@@ -11,7 +11,16 @@ const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText;
 const finance = { exports: {} };
-new Function("module", "exports", compiled)(finance, finance.exports);
+const holidaysSource = fs.readFileSync(path.join(path.dirname(sourcePath), "brazilian-holidays.ts"), "utf8");
+const holidaysCompiled = ts.transpileModule(holidaysSource, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+}).outputText;
+const holidays = { exports: {} };
+new Function("module", "exports", holidaysCompiled)(holidays, holidays.exports);
+new Function("require", "module", "exports", compiled)((name) => {
+  if (name === "./brazilian-holidays") return holidays.exports;
+  throw new Error(`Dependência inesperada: ${name}`);
+}, finance, finance.exports);
 
 test("parses Brazilian money values and rounds cents", () => {
   assert.equal(finance.exports.parseBRL("1.234,56"), 1234.56);

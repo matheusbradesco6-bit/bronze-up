@@ -43,15 +43,19 @@ Em Serviços, é possível pesquisar, cadastrar, editar e excluir os serviços d
 
 Para Serviços / Pacotes, aplique `supabase/migrations/202611220007_portal_packages.sql`. Cada pacote tem nome, valor e um ou mais serviços distintos com quantidades de sessões; é possível pesquisar, editar, excluir e imprimir os resultados filtrados como PDF. Serviços excluídos permanecem no pacote e podem ser removidos ou mantidos na edição. O cadastro de pacotes não registra vendas, consumo de sessões ou agendamentos.
 
-Bloqueios do portal afetam ambas as máquinas e impedem novos agendamentos sobrepostos no portal. Um bloqueio não pode ser criado onde já houver um agendamento do portal; agendamentos ainda podem se sobrepor entre si. A data final de um bloqueio de dia inteiro é inclusiva; nos demais, o horário final não é incluído. Repetições ainda não estão disponíveis.
+Bloqueios do portal afetam ambas as máquinas e impedem novos agendamentos sobrepostos no portal. Um bloqueio não pode ser criado onde já houver um agendamento do portal; agendamentos ainda podem se sobrepor entre si. A data final de um bloqueio de dia inteiro é inclusiva; nos demais, o horário final não é incluído. Para repetições semanais, aplique `supabase/migrations/202611290001_portal_block_series.sql`. A frequência pode ser única, de terça a sábado, de segunda a sábado ou com dias personalizados. Selecione o período de datas inclusivo; cada ocorrência usa os mesmos horários no mesmo dia, com limite de 5.000 ocorrências. Se houver conflito com um agendamento, nenhuma ocorrência é criada. Na listagem é possível remover ocorrências selecionadas ou toda a repetição, inclusive fora do filtro.
 
 As gravações em `portal_blocks` e `portal_appointments` exigem transações com isolamento `READ COMMITTED`, para que a verificação de conflitos após o bloqueio de concorrência enxergue os registros confirmados.
 
 No calendário, as colunas Sunray e Fiorini são determinadas pelos nomes dos serviços, independentemente da coluna clicada. Serviços que mencionam as duas máquinas aparecem em ambas; agendamentos sem nenhuma delas no nome aparecem separadamente abaixo da grade. A classificação não impede sobreposições na mesma máquina.
 
+Bloqueios de dia inteiro aparecem nas visões diária e semanal como uma única marca-d’água “FOLGA” sobre as duas máquinas; o motivo continua registrado no bloqueio.
+
 Ao salvar um agendamento com banho de lua e menos de 90 minutos, o portal recomenda pelo menos 90 minutos e pede confirmação para salvar com o tempo escolhido.
 
 A visão mensal mostra agendamentos, observações e bloqueios por dia; selecione o número de um dia para abrir a visão diária. As setas da barra superior avançam ou retornam um dia, uma semana ou um mês conforme a visão selecionada. As setas do mini-calendário mudam o mês.
+
+O mini-calendário destaca os feriados nacionais e lista os do mês selecionado, incluindo a Paixão de Cristo. Pontos facultativos e feriados estaduais ou municipais não são incluídos. A indicação não bloqueia horários automaticamente.
 
 ## Automação de WhatsApp
 

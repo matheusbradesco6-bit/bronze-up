@@ -4,4 +4,5 @@ export type PortalBlock = {
   end: string;
   allDay: boolean;
   reason: string;
+  seriesId: string | null;
 };

@@ -15,6 +15,11 @@ type BlockAgendaFormProps = {
 const fieldClass = "w-full rounded-lg border border-[#d9dce1] bg-white px-3 py-2.5 text-sm text-[#333] outline-none focus:border-[#11a7c0] disabled:bg-[#f2f2f2] disabled:text-[#999]";
 const hours = Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, "0"));
 const minutes = ["00", "15", "30", "45"];
+const weekdays = [
+  { value: 1, label: "Segunda" }, { value: 2, label: "Terça" }, { value: 3, label: "Quarta" },
+  { value: 4, label: "Quinta" }, { value: 5, label: "Sexta" }, { value: 6, label: "Sábado" }, { value: 0, label: "Domingo" },
+];
+type Frequency = "single" | "tuesday-saturday" | "monday-saturday" | "custom";
 
 export default function BlockAgendaForm({ date, time, onClose, onSaved, onSavingChange, layout = "inline" }: BlockAgendaFormProps) {
   const [allDay, setAllDay] = useState(false);
@@ -30,11 +35,18 @@ export default function BlockAgendaForm({ date, time, onClose, onSaved, onSaving
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [error, setError] = useState("");
+  const [frequency, setFrequency] = useState<Frequency>("single");
+  const [selectedWeekdays, setSelectedWeekdays] = useState<number[]>([]);
+  const repeat = frequency !== "single";
 
   async function saveBlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (savingRef.current) return;
     const data = new FormData(event.currentTarget);
+    if (repeat && !selectedWeekdays.length) {
+      setError("Selecione ao menos um dia da semana para repetir.");
+      return;
+    }
     savingRef.current = true;
     setSaving(true);
     onSavingChange(true);
@@ -48,6 +60,7 @@ export default function BlockAgendaForm({ date, time, onClose, onSaved, onSaving
           startTime: allDay ? "00:00" : `${data.get("startHour")}:${data.get("startMinute")}`,
           endTime: allDay ? "00:00" : `${data.get("endHour")}:${data.get("endMinute")}`,
           reason: data.get("reason"),
+          ...(repeat ? { weekdays: selectedWeekdays } : {}),
         }),
       });
       const result = await response.json();
@@ -69,7 +82,7 @@ export default function BlockAgendaForm({ date, time, onClose, onSaved, onSaving
 
   return (
     <form onSubmit={saveBlock} className="space-y-5">
-      <p className="text-sm text-[#666]">O bloqueio afeta as duas máquinas. Para dia inteiro, a data final também é incluída.</p>
+      <p className="text-sm text-[#666]">O bloqueio afeta as duas máquinas. {repeat ? "A data final da repetição é incluída." : "Para dia inteiro, a data final também é incluída."}</p>
       <label className={`flex gap-2 text-sm font-semibold ${layout === "stacked" ? "flex-col items-start" : "items-center justify-between"}`}>
         Bloquear dia inteiro:
         <input type="checkbox" role="switch" checked={allDay} onChange={(event) => setAllDay(event.target.checked)} className="peer sr-only" />
@@ -91,7 +104,7 @@ export default function BlockAgendaForm({ date, time, onClose, onSaved, onSaving
         </div>
       </div>
       <div>
-        <p className="mb-2 text-sm font-semibold">Data fim:</p>
+        <p className="mb-2 text-sm font-semibold">{repeat ? "Repetir até (inclusive) e horário de fim:" : "Data fim:"}</p>
         <div className={layout === "stacked" ? "grid gap-2" : "grid grid-cols-2 gap-3 sm:grid-cols-[2fr_1fr_1fr]"}>
           <input name="endDate" aria-label="Data de fim" type="date" required value={selectedEndDate} onChange={(event) => setSelectedEndDate(event.target.value)} className={`${fieldClass} min-w-0 ${layout === "inline" ? "col-span-2 sm:col-span-1" : ""}`} />
           <select name="endHour" aria-label="Hora de fim" defaultValue={endHour} disabled={allDay} className={fieldClass}>
@@ -111,17 +124,27 @@ export default function BlockAgendaForm({ date, time, onClose, onSaved, onSaving
         <div className="mt-5 space-y-4">
           <div>
             <label htmlFor="block-frequency" className="mb-2 block text-sm font-semibold">Frequência:</label>
-            <select id="block-frequency" disabled className={fieldClass}>
-              <option>Único</option>
+            <select id="block-frequency" value={frequency} onChange={(event) => {
+              const value = event.target.value;
+              if (value !== "single" && value !== "tuesday-saturday" && value !== "monday-saturday" && value !== "custom") return;
+              setFrequency(value);
+              setError("");
+              if (value === "tuesday-saturday") setSelectedWeekdays([2, 3, 4, 5, 6]);
+              if (value === "monday-saturday") setSelectedWeekdays([1, 2, 3, 4, 5, 6]);
+            }} className={fieldClass}>
+              <option value="single">Único</option>
+              <option value="tuesday-saturday">De terça a sábado</option>
+              <option value="monday-saturday">De segunda a sábado</option>
+              <option value="custom">Dias personalizados</option>
             </select>
           </div>
-          <div>
-            <label htmlFor="block-repeat" className="mb-2 block text-sm font-semibold">Repete:</label>
-            <select id="block-repeat" disabled className={fieldClass}>
-              <option>Não se repete</option>
-            </select>
-          </div>
-          <p className="text-sm text-[#666]">Configuração de repetições disponível em uma próxima etapa.</p>
+          {repeat && <fieldset>
+            <legend className="mb-2 text-sm font-semibold">Dias da semana:</legend>
+            <div className="flex flex-wrap gap-2">
+              {weekdays.map(({ value, label }) => <button key={value} type="button" aria-pressed={selectedWeekdays.includes(value)} onClick={() => { setFrequency("custom"); setSelectedWeekdays((current) => current.includes(value) ? current.filter((day) => day !== value) : [...current, value]); }} className={`rounded-lg border px-3 py-2 text-sm ${selectedWeekdays.includes(value) ? "border-[#10a9bf] bg-[#10a9bf] text-white" : "border-[#d9dce1] bg-white text-[#333]"}`}>{label}</button>)}
+            </div>
+            <p className="mt-2 text-sm text-[#666]">O horário escolhido se repete nos dias selecionados, entre as datas informadas. O fim deve ser no mesmo dia, depois do início. Limite de 5.000 ocorrências.</p>
+          </fieldset>}
         </div>
       </details>
       <div>

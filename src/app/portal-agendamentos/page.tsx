@@ -20,6 +20,7 @@ import { endTime, localDateString, type PortalAppointment, type PortalAppointmen
 import type { PortalBlock } from "./portal-block";
 import { calendarHours } from "./calendar-hours";
 import { shiftCalendarDate, type CalendarView } from "./calendar-date";
+import { nationalHolidaysForMonth } from "@/lib/brazilian-holidays";
 import "./calendar-mobile.css";
 import {
   Cake,
@@ -202,6 +203,7 @@ export default function BookingPortalPage() {
   const daysInMonth = selectedDate
     ? new Date(selectedDate.getFullYear(), selectedDate.getMonth() + 1, 0).getDate()
     : 0;
+  const monthHolidays = selectedDate ? nationalHolidaysForMonth(selectedDate.getFullYear(), selectedDate.getMonth()) : [];
   const calendarDays = Array.from({ length: Math.ceil((firstWeekday + daysInMonth) / 7) * 7 }, (_, index) => {
     const day = index - firstWeekday + 1;
     return day > 0 && day <= daysInMonth ? day : null;
@@ -373,11 +375,12 @@ export default function BookingPortalPage() {
                 if (day === null) {
                   return <span key={index} aria-hidden="true" />;
                 }
+                const holiday = monthHolidays.find((item) => item.day === day);
                 return (
                   <button
                     type="button"
                     key={index}
-                    aria-label={`${day} de ${selectedDate?.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}`}
+                    aria-label={`${day} de ${selectedDate?.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}${holiday ? `, feriado: ${holiday.name}` : ""}`}
                     aria-pressed={isSelected}
                     onClick={() => {
                       if (selectedDate) {
@@ -385,12 +388,20 @@ export default function BookingPortalPage() {
                         setView("daily");
                       }
                     }}
-                    className={`grid size-6 place-items-center rounded-full text-[10px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#10a9bf] ${isSelected ? "bg-[#363636] font-bold text-white" : "text-[#555] hover:bg-[#ededed]"}`}
+                    className={`grid size-6 place-items-center rounded-full text-[10px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#10a9bf] ${holiday ? "ring-2 ring-inset ring-red-600" : ""} ${isSelected ? "bg-[#363636] font-bold text-white" : "text-[#555] hover:bg-[#ededed]"}`}
                   >
                     {day}
                   </button>
                 );
               })}
+            </div>
+            <div className="mt-3 border-t border-[#e5e5e5] pt-2">
+              <h2 className="text-[11px] font-semibold text-[#555]">Feriados nacionais</h2>
+              {monthHolidays.length ? (
+                <ul className="mt-1 space-y-1 text-[10px] text-[#555]">
+                  {monthHolidays.map((holiday) => <li key={`${holiday.day}-${holiday.name}`}><span className="font-semibold text-red-700">{holiday.day}</span> – {holiday.name}</li>)}
+                </ul>
+              ) : <p className="mt-1 text-[10px] text-[#777]">Nenhum neste mês.</p>}
             </div>
           </section>
         </aside>

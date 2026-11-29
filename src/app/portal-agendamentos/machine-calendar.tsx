@@ -20,8 +20,10 @@ export function MachineCalendar({ date, appointments, blocks, blocksUnavailable,
     start: (Date.parse(`${block.start}:00Z`) - dayStart) / 60000,
     end: (Date.parse(`${block.end}:00Z`) - dayStart) / 60000,
   })).filter(({ start, end }) => start < calendarEndMinutes && end > calendarStartMinutes);
+  const allDayBlocks = intervals.filter(({ block }) => block.allDay);
+  const allDayReasons = allDayBlocks.map(({ block }) => block.reason).filter(Boolean).join("; ");
   return (
-    <div className="grid grid-cols-2">
+    <div className="relative grid grid-cols-2" style={{ containerType: "inline-size" }}>
       {machines.map((machine) => (
         <section key={machine.id} aria-label={`Agenda ${machine.name}`} className="min-w-0 border-r border-[#dedede]">
           <div className={`flex h-[30px] items-center justify-center text-xs font-semibold ${machine.color}`}>{machine.name}</div>
@@ -49,7 +51,7 @@ export function MachineCalendar({ date, appointments, blocks, blocksUnavailable,
             ))}
             <CalendarAppointments date={date} appointments={appointments} machine={machine.id} canceling={canceling} onCancel={onCancel} onEdit={onEdit} />
             <div className="pointer-events-none absolute inset-0">
-              {intervals.map(({ block, start, end }) => (
+              {intervals.filter(({ block }) => !block.allDay).map(({ block, start, end }) => (
                 <div key={block.id} title={block.reason || undefined} aria-label={block.reason ? `Horário bloqueado: ${block.reason}` : "Horário bloqueado"} className="absolute inset-x-0 flex items-center justify-center overflow-hidden rounded border border-[#8c8c8c] bg-[#b6b6b6] px-1 text-center text-xs font-bold leading-tight text-[#222]" style={{ top: `calc(${(Math.max(start, calendarStartMinutes) - calendarStartMinutes) / 15} * var(--quarter-height))`, height: `calc(${(Math.min(end, calendarEndMinutes) - Math.max(start, calendarStartMinutes)) / 15} * var(--quarter-height))` }}>
                   {block.reason}
                 </div>
@@ -58,6 +60,11 @@ export function MachineCalendar({ date, appointments, blocks, blocksUnavailable,
           </div>
         </section>
       ))}
+      {allDayBlocks.length > 0 && (
+        <div role="img" aria-label={allDayReasons ? `Folga: ${allDayReasons}` : "Folga: dia inteiro bloqueado"} className="pointer-events-none absolute inset-x-0 bottom-0 top-[30px] z-10 flex items-center justify-center overflow-hidden border border-[#c6b89f] bg-gradient-to-br from-[#f1ece3]/90 via-[#e6ded2]/90 to-[#d8cbb8]/90">
+          <span aria-hidden="true" className="-rotate-[18deg] select-none font-serif font-semibold tracking-[0.2em] text-[#806b4e]/30" style={{ fontSize: "clamp(2rem, 16cqw, 7rem)" }}>FOLGA</span>
+        </div>
+      )}
     </div>
   );
 }
