@@ -49,7 +49,7 @@ As gravações em `portal_blocks` e `portal_appointments` exigem transações co
 
 No calendário, as colunas Sunray e Fiorini são determinadas pelos nomes dos serviços, independentemente da coluna clicada. Serviços que mencionam as duas máquinas aparecem em ambas; agendamentos sem nenhuma delas no nome aparecem separadamente abaixo da grade. A classificação não impede sobreposições na mesma máquina.
 
-A visão mensal mostra agendamentos, observações e bloqueios por dia; selecione o número de um dia para abrir a visão diária. As setas da barra superior e do mini-calendário avançam ou retornam um mês.
+A visão mensal mostra agendamentos, observações e bloqueios por dia; selecione o número de um dia para abrir a visão diária. As setas da barra superior avançam ou retornam um dia, uma semana ou um mês conforme a visão selecionada. As setas do mini-calendário mudam o mês.
 
 ## Automação de WhatsApp
 
