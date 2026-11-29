@@ -52,9 +52,13 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
       setSaveError("Informe o nome do cliente.");
       return;
     }
+    const durationMinutes = Number(durationChoice === "manual" ? manualDuration : durationChoice);
+    const moonBath = data.get("moonBath") === "yes" ? true : data.get("moonBath") === "no" ? false : null;
+    setSaveError("");
+    if (moonBath && durationMinutes < 90 && !window.confirm(`Para banho de lua, o tempo recomendado é de pelo menos 90 minutos. O tempo selecionado é de ${durationMinutes} minutos. Deseja salvar o agendamento mesmo assim?`)) return;
+
     savingRef.current = true;
     setSaving(true);
-    setSaveError("");
     try {
       const payload = {
         ...(editing ? { id: editing.id } : {}),
@@ -65,8 +69,8 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
         notes: String(data.get("notes") ?? "").trim(),
         date: data.get("date"),
         time: data.get("time"),
-        durationMinutes: Number(durationChoice === "manual" ? manualDuration : durationChoice),
-        moonBath: data.get("moonBath") === "yes" ? true : data.get("moonBath") === "no" ? false : null,
+        durationMinutes,
+        moonBath,
         serviceIds: data.getAll("serviceIds"),
       };
       const send = (confirmedClientId?: string) => fetch("/api/portal-agendamentos", {
