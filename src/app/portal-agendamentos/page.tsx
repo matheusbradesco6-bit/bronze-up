@@ -14,6 +14,8 @@ import ServiceList from "./service-list";
 import PackageList from "./package-list";
 import BlocksList from "./blocks-list";
 import BlockDialog from "./block-dialog";
+import ReminderContent from "./reminder-content";
+import StockPreview from "./stock-preview";
 import { MachineCalendar, OtherAppointments } from "./machine-calendar";
 import MonthCalendar from "./month-calendar";
 import { endTime, localDateString, type PortalAppointment, type PortalAppointmentDetail } from "./portal-appointment";
@@ -23,6 +25,8 @@ import { shiftCalendarDate, type CalendarView } from "./calendar-date";
 import { nationalHolidaysForMonth } from "@/lib/brazilian-holidays";
 import "./calendar-mobile.css";
 import {
+  Bell,
+  Boxes,
   Cake,
   CalendarDays,
   ChevronDown,
@@ -68,7 +72,13 @@ export default function BookingPortalPage() {
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [view, setView] = useState<CalendarView>("daily");
   const [menuVisible, setMenuVisible] = useState(false);
-  const [section, setSection] = useState<"calendar" | "list" | "blocks" | "clients" | "birthdays" | "absent" | "loyalty" | "services" | "packages">("calendar");
+  const [section, setSection] = useState<"calendar" | "list" | "blocks" | "clients" | "birthdays" | "absent" | "loyalty" | "services" | "packages" | "reminders" | "register-reminders" | "stock">("calendar");
+  const isReminderSection = section === "reminders" || section === "register-reminders";
+  const reminderDrafts = useRef<Record<string, string>>({});
+  const [todayReminder, setTodayReminder] = useState<{ date: string; pending: boolean } | null>(null);
+  const [today, setToday] = useState("");
+  const [reminderStatusError, setReminderStatusError] = useState("");
+  const reminderStatusLoadId = useRef(0);
   const [clientsVersion, setClientsVersion] = useState(0);
   const [clientCode, setClientCode] = useState("");
   const [appointment, setAppointment] = useState<{ date: Date; time: string; editing?: PortalAppointmentDetail } | null>(null);
@@ -87,6 +97,25 @@ export default function BookingPortalPage() {
   const [loadingBlocks, setLoadingBlocks] = useState(true);
   const [blocksError, setBlocksError] = useState("");
   const blocksLoadId = useRef(0);
+
+  const refreshTodayReminder = useCallback(async () => {
+    const id = ++reminderStatusLoadId.current;
+    const date = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    setToday(date);
+    try {
+      const response = await fetch(`/api/portal-lembretes?date=${encodeURIComponent(date)}`, { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Não foi possível verificar o lembrete de hoje.");
+      if (typeof result.content !== "string" || typeof result.acknowledged !== "boolean") throw new Error("Resposta inválida ao verificar o lembrete de hoje.");
+      if (id !== reminderStatusLoadId.current) return;
+      setTodayReminder({ date, pending: !!result.content.trim() && !result.acknowledged });
+      setReminderStatusError("");
+    } catch (error) {
+      if (id !== reminderStatusLoadId.current) return;
+      console.error("Falha ao verificar o lembrete de hoje:", error);
+      setReminderStatusError("Não foi possível verificar o lembrete de hoje.");
+    }
+  }, []);
 
   async function editAppointment(id: string) {
     if (editLoadingRef.current) return;
@@ -191,11 +220,36 @@ export default function BookingPortalPage() {
   }, []);
 
   useEffect(() => {
+    function warnUnsaved(event: BeforeUnloadEvent) {
+      if (Object.keys(reminderDrafts.current).length) event.preventDefault();
+    }
+    window.addEventListener("beforeunload", warnUnsaved);
+    return () => window.removeEventListener("beforeunload", warnUnsaved);
+  }, []);
+
+  useEffect(() => {
     const controller = new AbortController();
     void loadAppointments(controller.signal);
     void loadBlocks(controller.signal);
     return () => controller.abort();
   }, [loadAppointments, loadBlocks]);
+
+  useEffect(() => {
+    const statusLoadId = reminderStatusLoadId;
+    void refreshTodayReminder();
+    const interval = window.setInterval(() => void refreshTodayReminder(), 30000);
+    const refreshVisible = () => {
+      if (document.visibilityState === "visible") void refreshTodayReminder();
+    };
+    document.addEventListener("visibilitychange", refreshVisible);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshVisible);
+      ++statusLoadId.current;
+    };
+  }, [refreshTodayReminder]);
+
+  const reminderPending = todayReminder?.date === today && todayReminder.pending;
 
   const firstWeekday = selectedDate
     ? new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1).getDay()
@@ -349,15 +403,34 @@ export default function BookingPortalPage() {
                 </button>
               )
             ))}
+            <details className="group shrink-0">
+              <summary onClick={() => setSection("reminders")} aria-current={section === "reminders" ? "page" : undefined} className={`flex cursor-pointer list-none items-center gap-2 rounded-md px-2 py-2.5 text-xs font-semibold [&::-webkit-details-marker]:hidden ${section === "reminders" ? "bg-[#704a1c] text-white" : "text-[#3d2b13] hover:bg-[#ead2cb]"}`}>
+                <Bell aria-hidden="true" className={`size-4 shrink-0 ${reminderPending ? "reminder-bell-pending" : ""}`} />
+                <span>Lembretes</span>
+                {reminderPending && <span className="sr-only">, lembrete de hoje pendente de leitura</span>}
+                <ChevronDown className="ml-auto size-4 -rotate-90 transition-transform group-open:rotate-0" aria-hidden="true" />
+              </summary>
+              {reminderStatusError && <p role="alert" className="px-2 text-xs text-red-800">{reminderStatusError} <button type="button" className="underline" onClick={() => void refreshTodayReminder()}>Tentar novamente</button></p>}
+              <div className="flex gap-1 pl-2 md:flex-col">
+                <button type="button" aria-current={section === "register-reminders" ? "page" : undefined} onClick={() => setSection("register-reminders")} className={`flex shrink-0 items-center gap-2 rounded-md px-2 py-2.5 text-left text-xs transition ${section === "register-reminders" ? "bg-[#704a1c] font-semibold text-white" : "text-[#49351d] hover:bg-[#ead2cb] hover:text-[#24180a]"}`}>
+                  <Plus className="size-4 shrink-0" />
+                  <span>Cadastrar lembretes</span>
+                </button>
+              </div>
+            </details>
+            <button type="button" onClick={() => setSection("stock")} aria-current={section === "stock" ? "page" : undefined} className={`flex shrink-0 items-center gap-2 rounded-md px-2 py-2.5 text-left text-xs font-semibold transition ${section === "stock" ? "bg-[#704a1c] text-white" : "text-[#3d2b13] hover:bg-[#ead2cb]"}`}>
+              <Boxes className="size-4 shrink-0" aria-hidden="true" />
+              <span>Estoque</span>
+            </button>
           </nav>
           <Link href="/administracao/painel" className="hidden border-t border-[#795019]/20 px-3 py-3 text-center text-[11px] text-[#49351d] hover:text-[#24180a] md:block">
             Voltar à administração
           </Link>
         </aside>
 
-        {section === "services" ? <ServiceList /> : section === "packages" ? <PackageList /> : section === "absent" ? <AbsentClients onViewClient={(code) => { setClientCode(code); setSection("clients"); }} /> : section === "loyalty" ? <LoyaltyList onViewClient={(code) => { setClientCode(code); setSection("clients"); }} /> : section === "birthdays" ? <BirthdayList key={clientsVersion} onViewClient={(code) => { setClientCode(code); setSection("clients"); }} /> : section === "clients" ? <ClientList key={clientsVersion} initialCode={clientCode} /> : section === "list" ? <div className="min-w-0 flex-1">{editError && <p role="alert" className="px-4 pt-4 text-sm text-red-700">{editError}</p>}{loadingEdit && <p role="status" className="px-4 pt-4 text-sm">Carregando agendamento...</p>}<AppointmentList appointments={appointments} loading={loadingAppointments || loadingEdit} loadError={appointmentError} onRetry={() => void loadAppointments()} onEdit={(id) => void editAppointment(id)} /></div> : section === "blocks" ? <BlocksList blocks={blocks} loading={loadingBlocks} loadError={blocksError} onRetry={() => void loadBlocks()} onCreate={() => setBlockDate(selectedDate ?? new Date())} /> : (
+        {section === "stock" ? <StockPreview /> : section === "services" ? <ServiceList /> : section === "packages" ? <PackageList /> : section === "absent" ? <AbsentClients onViewClient={(code) => { setClientCode(code); setSection("clients"); }} /> : section === "loyalty" ? <LoyaltyList onViewClient={(code) => { setClientCode(code); setSection("clients"); }} /> : section === "birthdays" ? <BirthdayList key={clientsVersion} onViewClient={(code) => { setClientCode(code); setSection("clients"); }} /> : section === "clients" ? <ClientList key={clientsVersion} initialCode={clientCode} /> : section === "list" ? <div className="min-w-0 flex-1">{editError && <p role="alert" className="px-4 pt-4 text-sm text-red-700">{editError}</p>}{loadingEdit && <p role="status" className="px-4 pt-4 text-sm">Carregando agendamento...</p>}<AppointmentList appointments={appointments} loading={loadingAppointments || loadingEdit} loadError={appointmentError} onRetry={() => void loadAppointments()} onEdit={(id) => void editAppointment(id)} /></div> : section === "blocks" ? <BlocksList blocks={blocks} loading={loadingBlocks} loadError={blocksError} onRetry={() => void loadBlocks()} onCreate={() => setBlockDate(selectedDate ?? new Date())} /> : (
         <>
-        <aside className="hidden shrink-0 border-b border-[#d7d7d7] bg-[#f7f7f7] p-3 md:block md:w-[190px] md:border-b-0 md:border-r md:p-2">
+        <aside className={`${isReminderSection ? "block" : "hidden"} shrink-0 border-b border-[#d7d7d7] bg-[#f7f7f7] p-3 md:block md:w-[190px] md:border-b-0 md:border-r md:p-2`}>
           <section aria-label="Calendário do mês" className="rounded-lg bg-white p-2 shadow-sm">
             <div className="mb-2 flex items-center justify-between">
               <button type="button" aria-label="Mês anterior" onClick={() => moveDate(-1, "monthly")} className="rounded p-1 hover:bg-[#f1f1f1]"><ChevronLeft className="size-4" /></button>
@@ -385,7 +458,7 @@ export default function BookingPortalPage() {
                     onClick={() => {
                       if (selectedDate) {
                         setSelectedDate(new Date(selectedDate.getFullYear(), selectedDate.getMonth(), day));
-                        setView("daily");
+                        if (!isReminderSection) setView("daily");
                       }
                     }}
                     className={`grid size-6 place-items-center rounded-full text-[10px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#10a9bf] ${holiday ? "ring-2 ring-inset ring-red-600" : ""} ${isSelected ? "bg-[#363636] font-bold text-white" : "text-[#555] hover:bg-[#ededed]"}`}
@@ -406,6 +479,32 @@ export default function BookingPortalPage() {
           </section>
         </aside>
 
+        {isReminderSection ? (
+          <section aria-label={section === "register-reminders" ? "Cadastrar lembretes" : "Lembretes"} className="min-w-0 flex-1 bg-[#f5f3f0]">
+            <div className="flex flex-wrap items-center gap-2 bg-[#383838] px-4 py-3 text-white">
+              <h1 className="mr-auto text-sm font-semibold">{section === "register-reminders" ? "Cadastrar lembretes" : "Lembretes"}</h1>
+              <span aria-live="polite" className="text-sm capitalize">
+                {selectedDate?.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) ?? "Carregando..."}
+              </span>
+              <button type="button" aria-label="Dia anterior" onClick={() => moveDate(-1, "daily")} className="grid size-9 place-items-center rounded hover:bg-white/10"><ChevronLeft className="size-4" /></button>
+              <button type="button" aria-label="Próximo dia" onClick={() => moveDate(1, "daily")} className="grid size-9 place-items-center rounded hover:bg-white/10"><ChevronRight className="size-4" /></button>
+              <button type="button" onClick={() => setSelectedDate(new Date())} className="rounded px-2 py-2 text-sm hover:bg-white/10">Hoje</button>
+            </div>
+            <div className="flex justify-center p-4 sm:p-8">
+              <article aria-label="Post-it de lembretes" className="relative min-h-[420px] w-full max-w-[650px] overflow-hidden rounded-sm bg-[#fff9cb] shadow-[0_12px_28px_rgba(70,50,22,0.18)] sm:min-h-[560px]">
+                <div aria-hidden="true" className="absolute inset-y-0 left-0 flex w-7 sm:w-10">
+                  <span className="w-1/4 bg-[#c97286]" /><span className="w-1/4 bg-[#7bb3c0]" /><span className="w-1/4 bg-[#a8bf82]" /><span className="w-1/4 bg-[#e2bd72]" />
+                </div>
+                <div className="ml-7 flex min-h-[420px] flex-col px-5 pb-8 pt-8 sm:ml-10 sm:min-h-[560px] sm:px-8">
+                  <p className="text-center text-lg font-bold text-black sm:text-xl">
+                    {selectedDate ? `São Paulo, ${selectedDate.toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" })} - ${selectedDate.toLocaleDateString("pt-BR", { weekday: "long" })}` : "Carregando..."}
+                  </p>
+                  {selectedDate && <ReminderContent key={localDateString(selectedDate)} date={localDateString(selectedDate)} editing={section === "register-reminders"} drafts={reminderDrafts} onChanged={refreshTodayReminder} />}
+                </div>
+              </article>
+            </div>
+          </section>
+        ) : (
         <section className="min-w-0 flex-1 overflow-hidden">
           {cancelError && <p role="alert" className="bg-[#fff9eb] px-4 py-3 text-sm text-red-700">{cancelError} <button type="button" onClick={() => { setCancelError(""); void loadAppointments(); }} className="underline">Atualizar agenda</button></p>}
           {appointmentError && <p role="alert" className="bg-[#fff9eb] px-4 py-3 text-sm text-red-700">{appointmentError} <button type="button" onClick={() => void loadAppointments()} className="underline">Tentar novamente</button></p>}
@@ -517,6 +616,7 @@ export default function BookingPortalPage() {
                     </div>
                   )}
         </section>
+        )}
         </>
         )}
       </div>

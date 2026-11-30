@@ -20,6 +20,21 @@ body { overflow-x: hidden; background: var(--ivory); color: var(--brown); font-f
 a, button { -webkit-tap-highlight-color: transparent; }
 :focus-visible { outline: 2px solid var(--bronze-dark); outline-offset: 4px; }
 .text-balance { text-wrap: balance; }
+.reminder-bell-pending {
+  animation: reminder-bell-lights 2.4s linear infinite;
+}
+@keyframes reminder-bell-lights {
+  0%, 100% { color: #ff3939; filter: drop-shadow(0 0 4px #ff3939); }
+  33% { color: #429aff; filter: drop-shadow(0 0 4px #429aff); }
+  66% { color: #fff; filter: drop-shadow(0 0 4px #fff); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reminder-bell-pending {
+    animation: none;
+    color: #d90000;
+    filter: drop-shadow(0 0 3px #ff3939);
+  }
+}
 .placeholder-texture {
   background-image: radial-gradient(circle at 20% 10%, rgba(255,255,255,.7), transparent 30%), repeating-linear-gradient(135deg, transparent 0 18px, rgba(56,41,31,.025) 18px 19px);
 }
