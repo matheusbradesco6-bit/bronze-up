@@ -31,6 +31,36 @@ export function validAvailabilityBlocks(blocks: unknown): blocks is Pick<PortalB
     && blocks.every((block: unknown) => isRecord(block) && typeof block.start === "string" && typeof block.end === "string");
 }
 
+export async function fetchAvailabilityData(signal: AbortSignal) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal.addEventListener("abort", abort, { once: true });
+  if (signal.aborted) abort();
+  const timeout = setTimeout(abort, 15000);
+
+  async function fetchData(url: string): Promise<unknown> {
+    const response = await fetch(url, { cache: "no-store", signal: controller.signal });
+    if (!response.ok) throw new Error("Não foi possível consultar a agenda e os bloqueios.");
+    return response.json();
+  }
+
+  try {
+    const [appointmentsData, blocksData] = await Promise.all([
+      fetchData("/api/portal-agendamentos"),
+      fetchData("/api/portal-bloqueios"),
+    ]);
+    if (!isRecord(appointmentsData) || !isRecord(blocksData)
+      || !validAvailabilityAppointments(appointmentsData.appointments) || !validAvailabilityBlocks(blocksData.blocks)) {
+      throw new Error("Os dados da agenda ou dos bloqueios são inválidos.");
+    }
+    return { appointments: appointmentsData.appointments, blocks: blocksData.blocks };
+  } finally {
+    clearTimeout(timeout);
+    signal.removeEventListener("abort", abort);
+    controller.abort();
+  }
+}
+
 export function excludePastTimes(date: string, availability: Availability, now: Date): Availability {
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
   const time = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(now);

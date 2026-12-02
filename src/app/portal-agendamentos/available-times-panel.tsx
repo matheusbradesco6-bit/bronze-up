@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
-import { calculateAvailableTimes, excludePastTimes, validAvailabilityAppointments, validAvailabilityBlocks } from "./available-times";
+import { calculateAvailableTimes, excludePastTimes, fetchAvailabilityData } from "./available-times";
 import MiniCalendar from "./mini-calendar";
 import { localDateString } from "./portal-appointment";
 
@@ -38,19 +38,8 @@ export default function AvailableTimesPanel({ date, moonBath, demoMode, onDateCh
           setResult({ key, times: calculateAvailableTimes(dateString, [], [], moonBath, new Date()) });
           return;
         }
-        const [appointmentsResponse, blocksResponse] = await Promise.all([
-          fetch("/api/portal-agendamentos", { cache: "no-store", signal: controller.signal }),
-          fetch("/api/portal-bloqueios", { cache: "no-store", signal: controller.signal }),
-        ]);
-        if (!appointmentsResponse.ok || !blocksResponse.ok) throw new Error("Não foi possível consultar a agenda e os bloqueios.");
-        const appointmentsData: unknown = await appointmentsResponse.json();
-        const blocksData: unknown = await blocksResponse.json();
-        if (typeof appointmentsData !== "object" || appointmentsData === null || !("appointments" in appointmentsData)
-          || typeof blocksData !== "object" || blocksData === null || !("blocks" in blocksData)
-          || !validAvailabilityAppointments(appointmentsData.appointments) || !validAvailabilityBlocks(blocksData.blocks)) {
-          throw new Error("Os dados da agenda ou dos bloqueios são inválidos.");
-        }
-        const times = calculateAvailableTimes(dateString, appointmentsData.appointments, blocksData.blocks, moonBath, new Date());
+        const { appointments, blocks } = await fetchAvailabilityData(controller.signal);
+        const times = calculateAvailableTimes(dateString, appointments, blocks, moonBath, new Date());
         if (!controller.signal.aborted) setResult({ key, times });
       } catch (cause) {
         if (!controller.signal.aborted) {

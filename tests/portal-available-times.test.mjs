@@ -12,7 +12,7 @@ function load(path, require) {
 }
 
 const appointmentHelpers = load("../src/app/portal-agendamentos/portal-appointment.ts", () => { throw new Error("Importação inesperada"); });
-const { calculateAvailableTimes, excludePastTimes, validAvailabilityAppointments, validAvailabilityBlocks } = load(
+const { calculateAvailableTimes, excludePastTimes, fetchAvailabilityData, validAvailabilityAppointments, validAvailabilityBlocks } = load(
   "../src/app/portal-agendamentos/available-times.ts",
   (name) => {
     if (name === "./portal-appointment") return appointmentHelpers;
@@ -65,4 +65,55 @@ test("dados inválidos não são aceitos como agenda livre", () => {
   assert.equal(validAvailabilityBlocks([{ start: "2026-12-05T10:00" }]), false);
   assert.throws(() => calculateAvailableTimes("2026-12-05", [appointment("2026-02-30", "09:00", 60, "Sunray")], [], false, now), /inválido/);
   assert.throws(() => calculateAvailableTimes("2026-12-05", [], [{ start: "2026-12-05T12:00", end: "2026-12-05T11:00" }], false, now), /inválido/);
+});
+
+test("consulta apenas a agenda e os bloqueios e valida as respostas", async (t) => {
+  const paths = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    paths.push([url, options.cache]);
+    return Response.json(url.endsWith("agendamentos") ? { appointments: [] } : { blocks: [] });
+  });
+  assert.deepEqual(await fetchAvailabilityData(new AbortController().signal), { appointments: [], blocks: [] });
+  assert.deepEqual(paths, [["/api/portal-agendamentos", "no-store"], ["/api/portal-bloqueios", "no-store"]]);
+});
+
+test("rejeita respostas inválidas", async (t) => {
+  t.mock.method(globalThis, "fetch", async (url) =>
+    Response.json(url.endsWith("agendamentos") ? { appointments: [] } : { blocks: null }));
+  await assert.rejects(fetchAvailabilityData(new AbortController().signal), /dados da agenda ou dos bloqueios são inválidos/);
+});
+
+test("uma resposta de erro cancela a outra consulta sem esperar por ela", async (t) => {
+  let cancelled = false;
+  t.mock.method(globalThis, "fetch", (url, { signal }) => {
+    if (url.endsWith("agendamentos")) return Promise.resolve(new Response(null, { status: 500 }));
+    return new Promise((_resolve, reject) => signal.addEventListener("abort", () => {
+      cancelled = true;
+      reject(new DOMException("Abortado", "AbortError"));
+    }, { once: true }));
+  });
+  await assert.rejects(fetchAvailabilityData(new AbortController().signal), /Não foi possível consultar/);
+  assert.equal(cancelled, true);
+});
+
+test("interrompe a consulta após 15 segundos sem mostrar agenda livre", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(globalThis, "fetch", (_url, { signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener("abort", () => reject(new DOMException("Abortado", "AbortError")), { once: true });
+  }));
+  const request = fetchAvailabilityData(new AbortController().signal);
+  const rejected = assert.rejects(request, { name: "AbortError" });
+  t.mock.timers.tick(15000);
+  await rejected;
+});
+
+test("cancela consultas quando a tela é fechada", async (t) => {
+  t.mock.method(globalThis, "fetch", (_url, { signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener("abort", () => reject(new DOMException("Abortado", "AbortError")), { once: true });
+  }));
+  const controller = new AbortController();
+  const request = fetchAvailabilityData(controller.signal);
+  const rejected = assert.rejects(request, { name: "AbortError" });
+  controller.abort();
+  await rejected;
 });
