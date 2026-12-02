@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { ChevronDown, ChevronUp, Download, Search, Trash2 } from "lucide-react";
-import { endTime, type PortalAppointment } from "./portal-appointment";
+import { appointmentCustomerNames, appointmentDepositText, endTime, type PortalAppointment } from "./portal-appointment";
 import "./appointment-print.css";
 
 const fieldClass = "h-10 w-full rounded-lg border border-[#d9dce1] bg-white px-3 text-sm text-[#333] outline-none focus:border-[#398dcc]";
@@ -25,7 +25,7 @@ export default function AppointmentList({ appointments, loading, loadError, onRe
   const [notice, setNotice] = useState("");
   const [filters, setFilters] = useState({ query: "", startDate: "", endDate: "" });
   const filtered = appointments.filter((appointment) =>
-    appointment.customerName.toLocaleLowerCase("pt-BR").includes(filters.query.toLocaleLowerCase("pt-BR"))
+    appointmentCustomerNames(appointment).toLocaleLowerCase("pt-BR").includes(filters.query.toLocaleLowerCase("pt-BR"))
     && (!filters.startDate || appointment.date >= filters.startDate)
     && (!filters.endDate || appointment.date <= filters.endDate));
   const lastPage = Math.max(0, Math.ceil(filtered.length / Number(pageSize)) - 1);
@@ -156,7 +156,7 @@ export default function AppointmentList({ appointments, loading, loadError, onRe
                 <tr key={appointment.id} className="border-b border-[#dedede]">
                   <td className="px-3 py-4"><input type="checkbox" disabled={loading || !!loadError || removing} aria-label={`Selecionar agendamento de ${appointment.customerName} em ${appointment.date} às ${appointment.time}`} checked={selected.includes(appointment.id)} onChange={(event) => setSelected((current) => event.target.checked ? [...current, appointment.id] : current.filter((id) => id !== appointment.id))} /></td>
                   <td className="px-3 py-4">Agendado</td>
-                  <td className="px-3 py-4">{appointment.customerName}</td>
+                  <td className="px-3 py-4">{appointmentCustomerNames(appointment)}{appointment.depositCents != null && <span className="mt-1 block text-xs text-[#72571f]">{appointmentDepositText(appointment.depositCents)}.</span>}</td>
                   <td className="px-3 py-4">{appointment.services.map((service) => service.name).join(", ")}</td>
                   <td className="px-3 py-4">{appointment.date.split("-").reverse().join("/")}</td>
                   <td className="px-3 py-4">{appointment.time} – {endTime(appointment.time, appointment.durationMinutes)}</td>
@@ -196,7 +196,7 @@ export default function AppointmentList({ appointments, loading, loadError, onRe
             <thead><tr><th>Agendamento</th><th>Cliente</th><th>Serviços</th><th>Data</th><th>Horário</th><th>Banho de lua</th><th>Observações</th></tr></thead>
             <tbody>{filtered.map((appointment) => (
               <tr key={appointment.id}>
-                <td>Agendado</td><td>{appointment.customerName}</td><td>{appointment.services.map((service) => service.name).join(", ")}</td>
+                <td>Agendado</td><td>{appointmentCustomerNames(appointment)}{appointment.depositCents != null && <span> · {appointmentDepositText(appointment.depositCents)}</span>}</td><td>{appointment.services.map((service) => service.name).join(", ")}</td>
                 <td>{appointment.date.split("-").reverse().join("/")}</td><td>{appointment.time} – {endTime(appointment.time, appointment.durationMinutes)}</td>
                 <td>{appointment.moonBath === null ? "Não informado" : appointment.moonBath ? "Sim" : "Não"}</td>
               </tr>

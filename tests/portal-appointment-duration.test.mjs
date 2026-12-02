@@ -25,6 +25,7 @@ const localRequire = (name) => {
   if (name === "react") return react;
   if (name === "react/jsx-runtime") return { jsx, jsxs: jsx };
   if (name === "lucide-react") return {};
+  if (name === "./portal-appointment") return { appointmentDepositText: (cents) => `Sinal: ${cents}` };
   return { __esModule: true, default: () => null };
 };
 new Function("require", "module", "exports", code)(localRequire, loadedModule, loadedModule.exports);
@@ -41,7 +42,7 @@ function findElement(element, predicate) {
   return null;
 }
 
-async function submit({ minutes, moonBath, confirmResult = true, editing = true }) {
+async function submit({ minutes, moonBath, confirmResult = true, editing = true, depositCents = null, changeDeposit }) {
   const original = { window: globalThis.window, fetch: globalThis.fetch, FormData: globalThis.FormData };
   const confirmations = [];
   const requests = [];
@@ -60,10 +61,24 @@ async function submit({ minutes, moonBath, confirmResult = true, editing = true 
     const props = {
       date: "2026-11-29", time: "08:00", onClose() {}, onBlockSaved() {},
       onSaved: (date) => saved.push(date),
-      ...(editing ? { editing: { id: "appointment-id", durationMinutes: minutes, moonBath: moonBath === "yes", services: [] } } : {}),
+      ...(editing ? { editing: { id: "appointment-id", durationMinutes: minutes, moonBath: moonBath === "yes", services: [], depositCents } } : {}),
     };
     const render = () => { stateIndex = 0; return AppointmentDialog(props); };
     let tree = render();
+    assert.equal(findElement(tree, (element) => element.props?.id === "appointment-deposit"), null);
+    if (changeDeposit !== undefined) {
+      const toggle = findElement(tree, (element) => element.type === "button" && element.props?.["aria-expanded"] === false && findElement(element, (child) => child.type === "span" && child.props?.children === "Sinal de agendamento"));
+      assert.ok(toggle);
+      toggle.props.onClick();
+      tree = render();
+      const select = findElement(tree, (element) => element.props?.id === "appointment-deposit");
+      assert.ok(select);
+      select.props.onChange({ target: { value: changeDeposit } });
+      tree = render();
+      findElement(tree, (element) => element.props?.["aria-controls"] === "appointment-deposit-fields").props.onClick();
+      tree = render();
+      assert.equal(findElement(tree, (element) => element.props?.id === "appointment-deposit"), null);
+    }
     if (!editing) {
       const duration = findElement(tree, (element) => element.props?.id === "appointment-duration");
       assert.ok(duration);
@@ -96,6 +111,29 @@ test("menos de 90 minutos com banho de lua exige confirmação antes de salvar",
   assert.equal(created.confirmations.length, 1);
   assert.equal(created.requests[0].method, "POST");
   assert.equal(created.requests[0].body.durationMinutes, 60);
+});
+
+test("sinal fica fechado e o valor é preservado ao salvar ou fechar o seletor", async () => {
+  const existing = await submit({ minutes: 60, moonBath: "no", depositCents: 5000 });
+  assert.equal(existing.requests[0].body.depositCents, 5000);
+  const selected = await submit({ minutes: 60, moonBath: "no", editing: false, changeDeposit: "1000" });
+  assert.equal(selected.requests[0].body.depositCents, 1000);
+  const cleared = await submit({ minutes: 60, moonBath: "no", depositCents: 5000, changeDeposit: "" });
+  assert.equal(cleared.requests[0].body.depositCents, null);
+});
+
+test("dia da semana acompanha a data escolhida", () => {
+  states = [];
+  const props = { date: "2026-12-05", time: "08:00", onClose() {}, onBlockSaved() {}, onSaved() {} };
+  const render = () => { stateIndex = 0; return AppointmentDialog(props); };
+  let tree = render();
+  assert.equal(findElement(tree, (element) => element.props?.id === "appointment-weekday").props.children, "sábado");
+
+  for (const [date, weekday] of [["2026-12-07", "segunda-feira"], ["2024-02-29", "quinta-feira"], ["", ""]]) {
+    findElement(tree, (element) => element.props?.id === "appointment-date").props.onChange({ target: { value: date } });
+    tree = render();
+    assert.equal(findElement(tree, (element) => element.props?.id === "appointment-weekday").props.children, weekday);
+  }
 });
 
 test("90 minutos ou mais e opções sem banho de lua não exibem alerta", async () => {

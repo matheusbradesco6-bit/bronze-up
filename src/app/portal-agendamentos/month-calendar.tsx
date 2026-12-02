@@ -1,6 +1,6 @@
 "use client";
 
-import { appointmentMachines, endTime, localDateString, type PortalAppointment } from "./portal-appointment";
+import { appointmentCustomerNames, appointmentDepositText, appointmentMachines, endTime, localDateString, type PortalAppointment } from "./portal-appointment";
 import type { PortalBlock } from "./portal-block";
 import CancelAppointmentButton from "./cancel-appointment-button";
 import EditAppointmentButton from "./edit-appointment-button";
@@ -48,11 +48,12 @@ export default function MonthCalendar({ selectedDate, appointments, blocks, onDa
                     const machines = appointmentMachines(appointment);
                     const colors = machines.length ? machines : [null];
                     return colors.map((machine) => (
-                      <div key={`${appointment.id}-${machine ?? "other"}`} title={`${appointment.customerName} · ${appointment.services.map((service) => service.name).join(", ")} · ${appointment.date} ${appointment.time} – ${endTime(appointment.time, appointment.durationMinutes)}${appointment.notes ? ` · Observações: ${appointment.notes}` : ""}`} className={`relative break-words rounded border px-1 py-1 pr-14 text-[10px] leading-tight ${machine === "sunray" ? "border-[#e8a9c5] bg-[#fbd7e8] text-[#672846]" : machine === "fiorini" ? "border-[#c89f48] bg-[#f4d899] text-[#533b0d]" : "border-[#c6d9fc] bg-[#dbe8ff] text-[#234675]"}`}>
+                      <div key={`${appointment.id}-${machine ?? "other"}`} title={`${appointmentCustomerNames(appointment)} · ${appointment.services.map((service) => service.name).join(", ")} · ${appointment.date} ${appointment.time} – ${endTime(appointment.time, appointment.durationMinutes)}${appointment.depositCents != null ? ` · ${appointmentDepositText(appointment.depositCents)}` : ""}${appointment.notes ? ` · Observações: ${appointment.notes}` : ""}`} className={`relative break-words rounded border px-1 py-1 pr-14 text-[10px] leading-tight ${machine === "sunray" ? "border-[#e8a9c5] bg-[#fbd7e8] text-[#672846]" : machine === "fiorini" ? "border-[#c89f48] bg-[#f4d899] text-[#533b0d]" : "border-[#c6d9fc] bg-[#dbe8ff] text-[#234675]"}`}>
                         <EditAppointmentButton appointment={appointment} disabled={canceling} onEdit={onEdit} />
                         <CancelAppointmentButton appointment={appointment} disabled={canceling} onCancel={onCancel} />
                         <span className="font-semibold">{appointment.date === day ? appointment.time : "Continuação"} · {machine === "sunray" ? "Sunray" : machine === "fiorini" ? "Fiorini" : "Sem máquina"}</span>
-                        <p>{appointment.customerName}</p>
+                        <p>{appointmentCustomerNames(appointment)}</p>
+                        {appointment.depositCents != null && <p>{appointmentDepositText(appointment.depositCents)}</p>}
                         {appointment.notes && <p className="line-clamp-2 break-words italic">Obs.: {appointment.notes}</p>}
                       </div>
                     ));

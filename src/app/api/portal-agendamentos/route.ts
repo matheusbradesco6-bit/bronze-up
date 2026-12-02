@@ -9,19 +9,29 @@ export const dynamic = "force-dynamic";
 type Row = {
   id: string;
   customer_name: string;
+  companion_name?: string | null;
   appointment_date: string;
   appointment_time: string;
   duration_minutes: number;
   moon_bath: boolean | null;
+  deposit_cents: number | null;
   services: { id: string; name: string }[];
   notes?: string;
 };
 
 function mapRow(row: Row): PortalAppointment {
-  return { id: row.id, customerName: row.customer_name, date: row.appointment_date, time: row.appointment_time.slice(0, 5), durationMinutes: row.duration_minutes, moonBath: row.moon_bath, services: row.services, notes: row.notes ?? "" };
+  return { id: row.id, customerName: row.customer_name, companionName: row.companion_name ?? null, date: row.appointment_date, time: row.appointment_time.slice(0, 5), durationMinutes: row.duration_minutes, moonBath: row.moon_bath, depositCents: row.deposit_cents ?? null, services: row.services, notes: row.notes ?? "" };
 }
 
 const validId = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+
+function validBirthDate(value: unknown): value is string | null {
+  if (value === null) return true;
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value < "0001-01-01") return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value && value <= today;
+}
 
 export async function GET(request: Request) {
   const sql = getDatabaseClient();
@@ -30,15 +40,16 @@ export async function GET(request: Request) {
     const id = new URL(request.url).searchParams.get("id");
     if (id !== null) {
       if (!validId(id)) return NextResponse.json({ error: "Agendamento inválido." }, { status: 400 });
-      const [row] = await sql<(Row & { customer_phone: string; customer_email: string; customer_birth_date: string | null; notes: string })[]>`
-        select a.id, coalesce(c.name, a.customer_name) as customer_name, a.appointment_date::text, a.appointment_time::text, a.duration_minutes, a.moon_bath, a.services,
+      const [row] = await sql<(Row & { customer_phone: string; customer_email: string; customer_birth_date: string | null; notes: string; companion_phone: string | null; companion_email: string | null; companion_birth_date: string | null; deposit_cents: number | null })[]>`
+        select a.id, coalesce(c.name, a.customer_name) as customer_name, companion.name as companion_name, companion.phone as companion_phone, companion.email as companion_email, companion.birth_date::text as companion_birth_date, a.appointment_date::text, a.appointment_time::text, a.duration_minutes, a.moon_bath, a.deposit_cents, a.services,
           coalesce(c.phone, a.customer_phone) as customer_phone, coalesce(c.email, a.customer_email) as customer_email,
           (case when c.id is not null then c.birth_date else a.customer_birth_date end)::text as customer_birth_date, a.notes
-        from public.portal_appointments a left join public.portal_clients c on c.id = a.client_id where a.id = ${id}`;
+        from public.portal_appointments a left join public.portal_clients c on c.id = a.client_id
+        left join public.portal_clients companion on companion.id = a.companion_client_id where a.id = ${id}`;
       if (!row) return NextResponse.json({ error: "Agendamento não encontrado." }, { status: 404 });
-      return NextResponse.json({ appointment: { ...mapRow(row), phone: row.customer_phone, email: row.customer_email, birthDate: row.customer_birth_date, notes: row.notes } }, { headers: { "Cache-Control": "no-store" } });
+      return NextResponse.json({ appointment: { ...mapRow(row), phone: row.customer_phone, email: row.customer_email, birthDate: row.customer_birth_date, notes: row.notes, depositCents: row.deposit_cents, companion: row.companion_name !== null && row.companion_name !== undefined ? { name: row.companion_name, phone: row.companion_phone, email: row.companion_email, birthDate: row.companion_birth_date } : null } }, { headers: { "Cache-Control": "no-store" } });
     }
-    const rows = await sql<Row[]>`select id, customer_name, appointment_date::text, appointment_time::text, duration_minutes, moon_bath, services, notes from public.portal_appointments order by appointment_date, appointment_time, id`;
+    const rows = await sql<Row[]>`select a.id, a.customer_name, companion.name as companion_name, a.appointment_date::text, a.appointment_time::text, a.duration_minutes, a.moon_bath, a.deposit_cents, a.services, a.notes from public.portal_appointments a left join public.portal_clients companion on companion.id = a.companion_client_id order by a.appointment_date, a.appointment_time, a.id`;
     return NextResponse.json({ appointments: rows.map(mapRow) }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Falha ao carregar agendamentos do portal:", error);
@@ -75,11 +86,30 @@ async function save(request: Request, editing: boolean) {
     if (typeof birthDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate) || birthDate < "0001-01-01") {
       return NextResponse.json({ error: "Informe uma data de nascimento válida." }, { status: 400 });
     }
-    const parsedBirthDate = new Date(`${birthDate}T00:00:00Z`);
-    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-    if (Number.isNaN(parsedBirthDate.getTime()) || parsedBirthDate.toISOString().slice(0, 10) !== birthDate || birthDate > today) {
+    if (!validBirthDate(birthDate)) {
       return NextResponse.json({ error: "Informe uma data de nascimento válida que não esteja no futuro." }, { status: 400 });
     }
+  }
+  const companion = "companion" in body ? body.companion : null;
+  const depositCents = "depositCents" in body ? body.depositCents : null;
+  if (depositCents !== null && (typeof depositCents !== "number" || !Number.isInteger(depositCents) || depositCents < 1000 || depositCents > 10000 || depositCents % 1000 !== 0)) {
+    return NextResponse.json({ error: "Selecione um valor de sinal entre R$ 10 e R$ 100, em intervalos de R$ 10." }, { status: 400 });
+  }
+  let companionData: { name: string; phone: string; email: string; birthDate?: string | null } | null = null;
+  if (companion !== null) {
+    if (typeof companion !== "object" || !("name" in companion) || typeof companion.name !== "string" || !companion.name.trim() || companion.name.trim().length > 120
+      || !("phone" in companion) || typeof companion.phone !== "string" || companion.phone.length > 40 || (companion.phone.trim() !== "" && !/\d/.test(companion.phone))
+      || !("email" in companion) || typeof companion.email !== "string" || companion.email.length > 254 || (companion.email.trim() !== "" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(companion.email.trim()))) {
+      return NextResponse.json({ error: "Informe os dados válidos da amiga." }, { status: 400 });
+    }
+    let companionBirthDate: string | null | undefined;
+    if ("birthDate" in companion) {
+      if (!validBirthDate(companion.birthDate)) {
+        return NextResponse.json({ error: "Informe uma data de nascimento válida para a cliente 2, que não esteja no futuro." }, { status: 400 });
+      }
+      companionBirthDate = companion.birthDate;
+    }
+    companionData = { name: companion.name.trim(), phone: companion.phone.trim(), email: companion.email.trim(), birthDate: companionBirthDate };
   }
   const sql = getDatabaseClient();
   if (!sql) return NextResponse.json({ error: "Banco de dados não configurado." }, { status: 503 });
@@ -92,13 +122,17 @@ async function save(request: Request, editing: boolean) {
     const notes = "notes" in body && typeof body.notes === "string" ? body.notes.trim() : "";
     if (phone && !/\d/.test(phone)) return NextResponse.json({ error: "Informe um telefone válido." }, { status: 400 });
     const confirmedClientId = "confirmedClientId" in body && typeof body.confirmedClientId === "string" && validId(body.confirmedClientId) ? body.confirmedClientId : null;
+    const confirmedCompanionId = "confirmedCompanionId" in body && typeof body.confirmedCompanionId === "string" && validId(body.confirmedCompanionId) ? body.confirmedCompanionId : null;
     const customerName = body.customerName.trim();
     const date = body.date;
     const time = body.time;
     const duration = body.durationMinutes;
+    const primaryKey = phone.replace(/\D/g, "");
+    const companionKey = companionData?.phone.replace(/\D/g, "") ?? "";
+    if (primaryKey && primaryKey === companionKey) return NextResponse.json({ error: "Informe telefones diferentes para as duas clientes." }, { status: 400 });
     const result = await sql.begin("isolation level read committed", async (tx) => {
       await tx`select pg_advisory_xact_lock(74328910)`;
-      const [previous] = editing ? await tx<{ services: { id: string; name: string }[] }[]>`select services from public.portal_appointments where id=${id} for update` : [];
+      const [previous] = editing ? await tx<{ services: { id: string; name: string }[]; client_id: string | null; companion_client_id: string | null; deposit_cents: number | null }[]>`select services, client_id, companion_client_id, deposit_cents from public.portal_appointments where id=${id} for update` : [];
       if (editing && !previous) return { kind: "missing" as const };
       const available = await tx<{ id: string; name: string }[]>`select id, name from public.portal_services where id in ${tx(serviceIds)}`;
       const historical = [...(previous?.services ?? [])];
@@ -110,32 +144,59 @@ async function save(request: Request, editing: boolean) {
         services.push(service);
       }
       const serviceData = tx.json(services);
+      const resolvePrimary = !editing || (!!companionData && !previous?.client_id);
+      const [existingPrimary] = resolvePrimary && primaryKey ? await tx<{ id: string; name: string }[]>`select id, name from public.portal_clients where phone_key=${primaryKey} for update` : [];
+      if (existingPrimary && existingPrimary.name.toLocaleLowerCase("pt-BR") !== customerName.toLocaleLowerCase("pt-BR") && existingPrimary.id !== confirmedClientId) {
+        return { kind: "confirmation" as const, client: existingPrimary, participant: "primary" as const };
+      }
+      const [existingCompanion] = companionData && companionKey ? await tx<{ id: string; name: string }[]>`select id, name from public.portal_clients where phone_key=${companionKey} for update` : [];
+      if (existingCompanion && previous?.companion_client_id && existingCompanion.id !== previous.companion_client_id) {
+        return { kind: "companion_phone_conflict" as const };
+      }
+      if (existingCompanion && !previous?.companion_client_id && existingCompanion.name.toLocaleLowerCase("pt-BR") !== companionData?.name.toLocaleLowerCase("pt-BR") && existingCompanion.id !== confirmedCompanionId) {
+        return { kind: "confirmation" as const, client: existingCompanion, participant: "companion" as const };
+      }
+      const primaryId = previous?.client_id ?? existingPrimary?.id ?? (resolvePrimary ? randomUUID() : null);
+      const companionId = companionData ? previous?.companion_client_id ?? existingCompanion?.id ?? randomUUID() : null;
+      if (primaryId && companionId === primaryId) return { kind: "same_client" as const };
+
+      if (resolvePrimary) {
+        if (!existingPrimary) {
+          await tx`insert into public.portal_clients (id, name, phone, email, birth_date, notes) values (${primaryId}, ${customerName}, ${phone}, ${email}, ${birthDate}, ${notes})`;
+        } else {
+          await tx`update public.portal_clients set email=case when email='' then ${email} else email end, birth_date=coalesce(birth_date, ${birthDate}), notes=case when notes='' then ${notes} else notes end where id=${primaryId}`;
+        }
+      }
+      if (companionData && companionId) {
+        if (previous?.companion_client_id) {
+          if (companionData.birthDate === undefined) {
+            await tx`update public.portal_clients set name=${companionData.name}, phone=${companionData.phone}, email=${companionData.email} where id=${companionId}`;
+          } else {
+            await tx`update public.portal_clients set name=${companionData.name}, phone=${companionData.phone}, email=${companionData.email}, birth_date=${companionData.birthDate} where id=${companionId}`;
+          }
+        } else if (existingCompanion) {
+          await tx`update public.portal_clients set email=case when email='' then ${companionData.email} else email end, birth_date=coalesce(birth_date, ${companionData.birthDate ?? null}) where id=${companionId}`;
+        } else {
+          await tx`insert into public.portal_clients (id, name, phone, email, birth_date) values (${companionId}, ${companionData.name}, ${companionData.phone}, ${companionData.email}, ${companionData.birthDate ?? null})`;
+        }
+      }
       if (editing) {
-        const updated = await tx<{ client_id: string | null }[]>`update public.portal_appointments set customer_name=${customerName}, customer_phone=${phone}, customer_email=${email}, customer_birth_date=${birthDate}, notes=${notes}, appointment_date=${date}, appointment_time=${time}, duration_minutes=${duration}, moon_bath=${moonBath}, services=${serviceData} where id=${id} returning client_id`;
+        const updated = await tx<{ client_id: string | null }[]>`update public.portal_appointments set customer_name=${customerName}, customer_phone=${phone}, customer_email=${email}, customer_birth_date=${birthDate}, notes=${notes}, appointment_date=${date}, appointment_time=${time}, duration_minutes=${duration}, moon_bath=${moonBath}, services=${serviceData}, deposit_cents=${"depositCents" in body ? depositCents : previous?.deposit_cents ?? null}, client_id=${primaryId}, companion_client_id=${companionId} where id=${id} returning client_id`;
         if (!updated.length) return { kind: "missing" as const };
-        if (updated[0].client_id) {
-          await tx`update public.portal_clients set name=${customerName}, phone=${phone}, email=${email}, birth_date=${birthDate} where id=${updated[0].client_id}`;
+        if (previous?.client_id) {
+          await tx`update public.portal_clients set name=${customerName}, phone=${phone}, email=${email}, birth_date=${birthDate} where id=${previous.client_id}`;
         }
       } else {
-        const key = phone.replace(/\D/g, "");
-        const [existing] = key ? await tx<{ id: string; name: string }[]>`select id, name from public.portal_clients where phone_key=${key} for update` : [];
-        if (existing && existing.name.toLocaleLowerCase("pt-BR") !== customerName.toLocaleLowerCase("pt-BR") && existing.id !== confirmedClientId) {
-          return { kind: "confirmation" as const, client: existing };
-        }
-        const clientId = existing?.id ?? randomUUID();
-        if (!existing) {
-          await tx`insert into public.portal_clients (id, name, phone, email, birth_date, notes) values (${clientId}, ${customerName}, ${phone}, ${email}, ${birthDate}, ${notes})`;
-        } else {
-          await tx`update public.portal_clients set email=case when email='' then ${email} else email end, birth_date=coalesce(birth_date, ${birthDate}), notes=case when notes='' then ${notes} else notes end where id=${clientId}`;
-        }
-        await tx`insert into public.portal_appointments (id, client_id, customer_name, customer_phone, customer_email, customer_birth_date, notes, appointment_date, appointment_time, duration_minutes, moon_bath, services)
-          values (${id}, ${clientId}, ${customerName}, ${phone}, ${email}, ${birthDate}, ${notes}, ${date}, ${time}, ${duration}, ${moonBath}, ${serviceData})`;
+        await tx`insert into public.portal_appointments (id, client_id, companion_client_id, customer_name, customer_phone, customer_email, customer_birth_date, notes, appointment_date, appointment_time, duration_minutes, moon_bath, services, deposit_cents)
+          values (${id}, ${primaryId}, ${companionId}, ${customerName}, ${phone}, ${email}, ${birthDate}, ${notes}, ${date}, ${time}, ${duration}, ${moonBath}, ${serviceData}, ${depositCents})`;
       }
       return { kind: "saved" as const };
     });
     if (result.kind === "missing") return NextResponse.json({ error: "Agendamento não encontrado." }, { status: 404 });
     if (result.kind === "service_missing") return NextResponse.json({ error: "Um dos serviços selecionados não está mais disponível." }, { status: 400 });
-    if (result.kind === "confirmation") return NextResponse.json({ error: "Este telefone pertence a uma cliente com outro nome. Confirme se é a mesma pessoa.", client: result.client }, { status: 409 });
+    if (result.kind === "confirmation") return NextResponse.json({ error: "Este telefone pertence a uma cliente com outro nome. Confirme se é a mesma pessoa.", client: result.client, participant: result.participant }, { status: 409 });
+    if (result.kind === "companion_phone_conflict") return NextResponse.json({ error: "O telefone da amiga já pertence a outra cliente. Revise o cadastro antes de salvar." }, { status: 409 });
+    if (result.kind === "same_client") return NextResponse.json({ error: "Selecione duas clientes diferentes." }, { status: 400 });
     return NextResponse.json({ id }, { status: editing ? 200 : 201 });
   } catch (error) {
     if (error instanceof Error && error.message.includes("portal_blocked_time")) {

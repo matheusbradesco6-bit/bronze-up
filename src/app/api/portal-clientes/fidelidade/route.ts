@@ -23,7 +23,7 @@ export async function GET(request: Request) {
           count(distinct a.appointment_date)::int as days,
           (count(distinct a.appointment_date) * 100)::int as points
         from public.portal_appointments a
-        join public.portal_clients c on c.id = a.client_id
+        join public.portal_clients c on c.id = a.client_id or c.id = a.companion_client_id
         cross join clock
         where a.appointment_date + a.appointment_time + a.duration_minutes * interval '1 minute' < clock.now_local
           and (not ${period === "year"} or (

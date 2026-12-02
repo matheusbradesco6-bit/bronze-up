@@ -22,11 +22,15 @@ export async function POST(request: Request) {
       const target = clients.find((client) => client.id === targetId);
       const source = clients.find((client) => client.id === sourceId);
       if (!target || !source) return false;
+      const [shared] = await tx<{ id: string }[]>`select id from public.portal_appointments where (client_id=${targetId} and companion_client_id=${sourceId}) or (client_id=${sourceId} and companion_client_id=${targetId}) limit 1`;
+      if (shared) return "shared" as const;
       await tx`update public.portal_appointments set client_id=${targetId} where client_id=${sourceId}`;
+      await tx`update public.portal_appointments set companion_client_id=${targetId} where companion_client_id=${sourceId}`;
       await tx`delete from public.portal_clients where id=${sourceId}`;
       await tx`update public.portal_clients set phone=${target.phone || source.phone}, email=${target.email || source.email}, birth_date=${target.birth_date || source.birth_date}, notes=${target.notes || source.notes} where id=${targetId}`;
       return true;
     });
+    if (merged === "shared") return NextResponse.json({ error: "Não é possível mesclar clientes que participam do mesmo agendamento." }, { status: 409 });
     if (!merged) return NextResponse.json({ error: "Um dos cadastros não foi encontrado." }, { status: 404 });
     return NextResponse.json({ merged: true });
   } catch (error) {

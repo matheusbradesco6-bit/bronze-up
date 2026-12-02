@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Ban, CalendarDays, X } from "lucide-react";
+import { Ban, CalendarDays, CircleDollarSign, UsersRound, X } from "lucide-react";
 import BlockAgendaForm from "./block-agenda-form";
 import ServiceForm from "./service-form";
 import type { PortalService } from "./portal-service";
-import type { PortalAppointmentDetail } from "./portal-appointment";
+import { appointmentDepositText, type PortalAppointmentDetail } from "./portal-appointment";
 
 type AppointmentDialogProps = {
   date: string;
@@ -14,27 +14,44 @@ type AppointmentDialogProps = {
   onSaved: (date: string) => void;
   onBlockSaved: () => void;
   editing?: PortalAppointmentDetail;
+  demoMode?: boolean;
 };
 
 const fieldClass = "w-full min-w-0 rounded-lg border border-[#d9dce1] bg-white px-3 py-2.5 text-base text-[#333] outline-none focus:border-[#11a7c0] sm:text-sm";
 const labelClass = "text-sm font-semibold text-[#333] sm:text-right";
+const optionButtonClass = "inline-flex min-h-11 w-full min-w-0 items-center justify-center gap-2 rounded-lg border px-3 py-2 text-center text-sm font-semibold shadow-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#08788a]";
 const presetDurations = [30, 60, 75, 90];
 
-export default function AppointmentDialog({ date, time, onClose, onSaved, onBlockSaved, editing }: AppointmentDialogProps) {
+function appointmentWeekday(value: string) {
+  if (!/^\d{4,}-\d{2}-\d{2}$/.test(value)) return "";
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString("pt-BR", { weekday: "long", timeZone: "UTC" });
+}
+
+export default function AppointmentDialog({ date, time, onClose, onSaved, onBlockSaved, editing, demoMode = false }: AppointmentDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const companionRef = useRef<HTMLInputElement>(null);
+  const focusCompanionRef = useRef(false);
   const [activeTab, setActiveTab] = useState<"appointment" | "block">("appointment");
   const [showServiceForm, setShowServiceForm] = useState(false);
   const [serviceRows, setServiceRows] = useState(() => editing ? editing.services.map((_, index) => index) : [0]);
   const [serviceValues, setServiceValues] = useState<Record<number, string>>(() => Object.fromEntries(editing?.services.map((service, index) => [index, service.id]) ?? []));
-  const [services, setServices] = useState<PortalService[]>([]);
+  const [services, setServices] = useState<PortalService[]>(() => demoMode ? [{ id: "demo-service", name: "Serviço de exemplo", priceCents: null, durationMinutes: 60 }] : []);
   const [serviceError, setServiceError] = useState("");
   const [serviceNotice, setServiceNotice] = useState("");
-  const [loadingServices, setLoadingServices] = useState(true);
+  const [loadingServices, setLoadingServices] = useState(!demoMode);
   const nextServiceId = useRef(editing?.services.length ?? 1);
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const [savingBlock, setSavingBlock] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const [withCompanion, setWithCompanion] = useState(!!editing?.companion);
+  const [appointmentDate, setAppointmentDate] = useState(date);
+  const [depositExpanded, setDepositExpanded] = useState(false);
+  const [depositChoice, setDepositChoice] = useState(() => editing?.depositCents != null ? String(editing.depositCents) : "");
   const [packageChoice, setPackageChoice] = useState<"no" | "yes">("no");
   const [durationChoice, setDurationChoice] = useState(() => editing ? (presetDurations.includes(editing.durationMinutes) ? String(editing.durationMinutes) : "manual") : "");
   const [manualDuration, setManualDuration] = useState(() => editing && !presetDurations.includes(editing.durationMinutes) ? String(editing.durationMinutes) : "");
@@ -55,7 +72,17 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
     const durationMinutes = Number(durationChoice === "manual" ? manualDuration : durationChoice);
     const moonBath = data.get("moonBath") === "yes" ? true : data.get("moonBath") === "no" ? false : null;
     setSaveError("");
+    const depositCents = depositChoice ? Number(depositChoice) : null;
+    if (depositCents !== null && (!Number.isInteger(depositCents) || depositCents < 1000 || depositCents > 10000 || depositCents % 1000 !== 0)) {
+      setSaveError("Selecione um valor para o sinal de agendamento.");
+      return;
+    }
     if (moonBath && durationMinutes < 90 && !window.confirm(`Para banho de lua, o tempo recomendado é de pelo menos 90 minutos. O tempo selecionado é de ${durationMinutes} minutos. Deseja salvar o agendamento mesmo assim?`)) return;
+    if (demoMode) {
+      onSaved(String(data.get("date")));
+      dialogRef.current?.close();
+      return;
+    }
 
     savingRef.current = true;
     setSaving(true);
@@ -63,6 +90,12 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
       const payload = {
         ...(editing ? { id: editing.id } : {}),
         customerName,
+        companion: withCompanion ? {
+          name: String(data.get("companionName") ?? "").trim(),
+          phone: String(data.get("companionPhone") ?? "").trim(),
+          email: String(data.get("companionEmail") ?? "").trim(),
+          birthDate: String(data.get("companionBirthDate") ?? "") || null,
+        } : null,
         phone: String(data.get("phone") ?? "").trim(),
         email: String(data.get("email") ?? "").trim(),
         birthDate: String(data.get("birthDate") ?? "") || null,
@@ -71,21 +104,27 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
         time: data.get("time"),
         durationMinutes,
         moonBath,
+        depositCents,
         serviceIds: data.getAll("serviceIds"),
       };
-      const send = (confirmedClientId?: string) => fetch("/api/portal-agendamentos", {
+      const send = (confirmedClientId?: string, confirmedCompanionId?: string) => fetch("/api/portal-agendamentos", {
         method: editing ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload, confirmedClientId }),
+        body: JSON.stringify({ ...payload, confirmedClientId, confirmedCompanionId }),
       });
       let response = await send();
       let result = await response.json();
-      if (!editing && response.status === 409 && result.client && typeof result.client.id === "string" && typeof result.client.name === "string") {
-        if (!window.confirm(`O telefone já pertence a "${result.client.name}". É a mesma pessoa que "${customerName}"?`)) {
+      let confirmedClientId: string | undefined;
+      let confirmedCompanionId: string | undefined;
+      while (response.status === 409 && result.client && typeof result.client.id === "string" && typeof result.client.name === "string" && (result.participant === "companion" || !confirmedClientId)) {
+        const companion = result.participant === "companion";
+        if ((companion && confirmedCompanionId) || !window.confirm(`O telefone já pertence a "${result.client.name}". É a mesma pessoa que "${companion ? payload.companion?.name : customerName}"?`)) {
           setSaveError("Agendamento não salvo. Confira o nome e o telefone.");
           return;
         }
-        response = await send(result.client.id);
+        if (companion) confirmedCompanionId = result.client.id;
+        else confirmedClientId = result.client.id;
+        response = await send(confirmedClientId, confirmedCompanionId);
         result = await response.json();
       }
       if (!response.ok) {
@@ -107,6 +146,13 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
     const dialog = dialogRef.current;
     if (dialog && !dialog.open) dialog.showModal();
   }, []);
+
+  useEffect(() => {
+    if (withCompanion && focusCompanionRef.current) {
+      companionRef.current?.focus();
+      focusCompanionRef.current = false;
+    }
+  }, [withCompanion]);
 
   const loadServices = useCallback(async (signal?: AbortSignal) => {
       setLoadingServices(true);
@@ -136,10 +182,11 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
   }, []);
 
   useEffect(() => {
+    if (demoMode) return;
     const controller = new AbortController();
     void loadServices(controller.signal);
     return () => controller.abort();
-  }, [loadServices]);
+  }, [demoMode, loadServices]);
 
   return (
     <dialog
@@ -159,7 +206,7 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
           <button type="button" disabled={saving || savingBlock} aria-pressed={activeTab === "appointment"} onClick={() => { setActiveTab("appointment"); setShowServiceForm(false); }} className={`flex items-center gap-2 rounded-t-lg border-t-4 px-3 py-3 text-sm font-semibold sm:px-4 ${activeTab === "appointment" ? "border-[#18a9c2] bg-[#fafafa] text-[#a87324]" : "border-transparent text-white/80 hover:bg-white/10"}`}>
             <CalendarDays className="size-5" /> Agendar
           </button>
-          {!editing && <button type="button" disabled={saving || savingBlock} aria-pressed={activeTab === "block"} onClick={() => { setActiveTab("block"); setShowServiceForm(false); }} className={`flex items-center gap-2 rounded-t-lg border-t-4 px-3 py-3 text-sm font-semibold sm:px-4 ${activeTab === "block" ? "border-[#18a9c2] bg-[#fafafa] text-[#168ec8]" : "border-transparent text-white/80 hover:bg-white/10"}`}>
+          {!editing && !demoMode && <button type="button" disabled={saving || savingBlock} aria-pressed={activeTab === "block"} onClick={() => { setActiveTab("block"); setShowServiceForm(false); }} className={`flex items-center gap-2 rounded-t-lg border-t-4 px-3 py-3 text-sm font-semibold sm:px-4 ${activeTab === "block" ? "border-[#18a9c2] bg-[#fafafa] text-[#168ec8]" : "border-transparent text-white/80 hover:bg-white/10"}`}>
             <Ban className="size-5" /> Bloquear
           </button>}
         </div>
@@ -171,50 +218,79 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
       <div className="px-5 py-7 sm:px-8">
         <div hidden={activeTab !== "appointment" || showServiceForm}>
         <form onSubmit={saveAppointment}>
-          <div className="grid gap-6 lg:grid-cols-2 lg:gap-10">
-            <div className="grid content-start gap-5">
+          <div className="grid gap-5 lg:grid-cols-2 lg:gap-x-10">
+            <div className="grid content-start gap-5 lg:order-1">
               <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
                 <label htmlFor="appointment-date" className={labelClass}>Data:</label>
-                <input id="appointment-date" name="date" type="date" required defaultValue={date} className={fieldClass} />
+                <div className="relative min-w-0">
+                  <input id="appointment-date" name="date" type="date" required value={appointmentDate} onChange={(event) => setAppointmentDate(event.target.value)} aria-describedby="appointment-weekday" className={fieldClass} />
+                  <span id="appointment-weekday" aria-live="polite" className="pointer-events-none absolute left-[calc(0.75rem+11ch)] right-10 top-1/2 -translate-y-1/2 overflow-hidden whitespace-nowrap text-base text-[#08788a] first-letter:uppercase sm:text-sm">{appointmentWeekday(appointmentDate)}</span>
+                </div>
               </div>
               <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
-                <label htmlFor="appointment-customer" className={labelClass}>Nome cliente*:</label>
+                <label htmlFor="appointment-customer" className={labelClass}>{withCompanion ? "Nome cliente 1*:" : "Nome cliente*:"}</label>
                 <input id="appointment-customer" name="customerName" type="text" maxLength={120} autoComplete="off" required defaultValue={editing?.customerName} placeholder="Nome do cliente" className={fieldClass} />
               </div>
               <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
-                <label htmlFor="appointment-phone" className={labelClass}>Telefone:</label>
+                <label htmlFor="appointment-phone" className={labelClass}>{withCompanion ? "Telefone cliente 1:" : "Telefone:"}</label>
                 <div className="flex overflow-hidden rounded-lg border border-[#d9dce1] bg-white focus-within:border-[#11a7c0]">
                   <span className="flex items-center border-r border-[#d9dce1] px-3 text-sm text-[#555]">🇧🇷 +55</span>
                   <input id="appointment-phone" name="phone" type="tel" maxLength={40} autoComplete="off" defaultValue={editing?.phone} placeholder="(00) 00000-0000" className="min-w-0 flex-1 px-3 py-2.5 text-base outline-none sm:text-sm" />
                 </div>
               </div>
               <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
-                <label htmlFor="appointment-email" className={labelClass}>E-mail:</label>
+                <label htmlFor="appointment-email" className={labelClass}>{withCompanion ? "E-mail cliente 1:" : "E-mail:"}</label>
                 <input id="appointment-email" name="email" type="email" maxLength={254} autoComplete="email" defaultValue={editing?.email} placeholder="Digite o e-mail" className={fieldClass} />
               </div>
               <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
-                <label htmlFor="appointment-birth-date" className={labelClass}>Data de nascimento:</label>
+                <label htmlFor="appointment-birth-date" className={labelClass}>{withCompanion ? "Data de nascimento cliente 1:" : "Data de nascimento:"}</label>
                 <input id="appointment-birth-date" name="birthDate" type="date" min="0001-01-01" max="9999-12-31" defaultValue={editing?.birthDate ?? ""} className={fieldClass} />
               </div>
+            </div>
+
+            <div className="grid content-start gap-5 lg:order-3">
+              <div className="grid gap-2 sm:grid-cols-[145px_1fr]">
+                <span aria-hidden="true" className="hidden sm:block" />
+                <button type="button" aria-pressed={withCompanion} onClick={() => { focusCompanionRef.current = !withCompanion; setWithCompanion((value) => !value); }} className={`${optionButtonClass} ${withCompanion ? "border-[#10a9bf] bg-[#e6f8fa] text-[#08788a]" : "border-[#a8d7dc] bg-white text-[#08788a] hover:bg-[#f0fafb]"}`}>
+                  <UsersRound aria-hidden="true" className="size-4 shrink-0" />
+                  <span>Bronze das amigas</span>
+                </button>
+              </div>
+              {withCompanion && <>
+                <div className="border-t border-[#d9dce1] pt-3 text-sm font-semibold text-[#08788a]">Cliente 2</div>
+                <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
+                  <label htmlFor="appointment-companion" className={labelClass}>Nome cliente 2*:</label>
+                  <input ref={companionRef} id="appointment-companion" name="companionName" type="text" maxLength={120} autoComplete="off" required defaultValue={editing?.companion?.name} placeholder="Nome da cliente 2" className={fieldClass} />
+                </div>
+                <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
+                  <label htmlFor="appointment-companion-phone" className={labelClass}>Telefone cliente 2:</label>
+                  <div className="flex overflow-hidden rounded-lg border border-[#d9dce1] bg-white focus-within:border-[#11a7c0]">
+                    <span className="flex items-center border-r border-[#d9dce1] px-3 text-sm text-[#555]">🇧🇷 +55</span>
+                    <input id="appointment-companion-phone" name="companionPhone" type="tel" maxLength={40} autoComplete="off" defaultValue={editing?.companion?.phone} placeholder="(00) 00000-0000" className="min-w-0 flex-1 px-3 py-2.5 text-base outline-none sm:text-sm" />
+                  </div>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
+                  <label htmlFor="appointment-companion-email" className={labelClass}>E-mail cliente 2:</label>
+                  <input id="appointment-companion-email" name="companionEmail" type="email" maxLength={254} autoComplete="off" defaultValue={editing?.companion?.email} placeholder="Digite o e-mail" className={fieldClass} />
+                </div>
+                <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
+                  <label htmlFor="appointment-companion-birth-date" className={labelClass}>Data de nascimento cliente 2:</label>
+                  <input id="appointment-companion-birth-date" name="companionBirthDate" type="date" min="0001-01-01" max="9999-12-31" defaultValue={editing?.companion?.birthDate ?? ""} className={fieldClass} />
+                </div>
+              </>}
               <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-start">
                 <label htmlFor="appointment-notes" className={`${labelClass} sm:pt-3`}>Observações:</label>
                 <textarea id="appointment-notes" name="notes" rows={3} maxLength={2000} defaultValue={editing?.notes} placeholder="Opcional" className={fieldClass} />
               </div>
-              <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-start">
-                <span className={labelClass}>Lembrete:</span>
-                <label className="flex items-center gap-2 text-sm text-[#999]">
-                  <input type="checkbox" disabled /> Enviar lembrete via WhatsApp
-                </label>
-              </div>
             </div>
 
-            <div className="grid content-start gap-5">
+            <div className="grid content-start gap-5 lg:order-2">
               <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-start">
                 <div className="sm:pt-3 sm:text-right">
                   <label htmlFor="appointment-service" className={labelClass}>Serviço*:</label>
-                  <button type="button" disabled={loadingServices} onClick={() => setShowServiceForm(true)} className="mt-1 block text-sm font-medium text-[#398dcc] hover:text-[#2373b2] disabled:opacity-50 sm:ml-auto">
+                  {!demoMode && <button type="button" disabled={loadingServices} onClick={() => setShowServiceForm(true)} className="mt-1 block text-sm font-medium text-[#398dcc] hover:text-[#2373b2] disabled:opacity-50 sm:ml-auto">
                     + Criar serviço
-                  </button>
+                  </button>}
                 </div>
                 <div className="grid gap-2">
                   {serviceRows.map((id, index) => (
@@ -231,7 +307,7 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
                       )}
                     </div>
                   ))}
-                  <button type="button" disabled={serviceRows.length >= 20} onClick={() => { const id = nextServiceId.current++; setServiceRows((rows) => [...rows, id]); }} className="w-full rounded-lg bg-[#10a9bf] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0e98ad] disabled:opacity-50">
+                  <button type="button" disabled={serviceRows.length >= 20} onClick={() => { const id = nextServiceId.current++; setServiceRows((rows) => [...rows, id]); }} className="w-full rounded-lg bg-[#10a9bf] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#0e98ad] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#08788a] disabled:cursor-not-allowed disabled:opacity-50">
                     + Adicionar Serviço
                   </button>
                   <label htmlFor="appointment-package" className="mt-2 text-sm font-semibold">É pacote?</label>
@@ -269,6 +345,32 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
                   <label className="flex items-center gap-2"><input type="radio" name="moonBath" value="no" defaultChecked={editing?.moonBath === false} /> Não</label>
                   <label className="flex items-center gap-2"><input type="radio" name="moonBath" value="unspecified" defaultChecked={editing?.moonBath === null} /> Não informado</label>
                 </div>
+              </div>
+            </div>
+
+            <div className="grid content-start gap-5 lg:order-4">
+              <div className="grid gap-2 sm:grid-cols-[145px_1fr]">
+                <span aria-hidden="true" className="hidden sm:block" />
+                <div className="grid gap-2">
+                  <button type="button" aria-expanded={depositExpanded} aria-controls={depositExpanded ? "appointment-deposit-fields" : undefined} onClick={() => setDepositExpanded((value) => !value)} className={`${optionButtonClass} ${depositExpanded ? "border-[#10a9bf] bg-[#e6f8fa] text-[#08788a]" : "border-[#a8d7dc] bg-white text-[#08788a] hover:bg-[#f0fafb]"}`}>
+                    <CircleDollarSign aria-hidden="true" className="size-4 shrink-0" />
+                    <span>Sinal de agendamento</span>
+                  </button>
+                  {depositExpanded && <div id="appointment-deposit-fields">
+                    <label htmlFor="appointment-deposit" className="mb-1 block text-sm font-semibold">Valor do sinal:</label>
+                    <select id="appointment-deposit" value={depositChoice} onChange={(event) => setDepositChoice(event.target.value)} className={fieldClass}>
+                      <option value="">Sem sinal</option>
+                      {Array.from({ length: 10 }, (_, index) => (index + 1) * 1000).map((value) => <option key={value} value={value}>{(value / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</option>)}
+                    </select>
+                    {depositChoice && <p className="mt-2 text-sm font-semibold text-[#08788a]">{appointmentDepositText(Number(depositChoice))}.</p>}
+                  </div>}
+                </div>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-start">
+                <span className={labelClass}>Lembrete:</span>
+                <label className="flex items-center gap-2 text-sm text-[#999]">
+                  <input type="checkbox" disabled /> Enviar lembrete via WhatsApp
+                </label>
               </div>
             </div>
           </div>

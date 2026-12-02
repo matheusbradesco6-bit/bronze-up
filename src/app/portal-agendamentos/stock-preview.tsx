@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Image from "next/image";
-import { AlertTriangle, Bell, Box, ChevronDown, Clock3, Coins, ImagePlus, Minus, Package, PieChart, Plus, Search } from "lucide-react";
+import { AlertTriangle, Bell, Box, ChevronDown, Clock3, Coins, ImagePlus, Maximize2, Minus, Package, PieChart, Plus, Search } from "lucide-react";
 import { parsePrice } from "./portal-price";
 
 type MovementKind = "cadastro" | "saida";
@@ -58,8 +58,27 @@ function validStockData(value: unknown): value is StockData {
       && Number.isSafeInteger(movement.quantity) && movement.quantity >= 0 && "createdAt" in movement && validDate(movement.createdAt));
 }
 
-export default function StockPreview() {
+function PhotoDialog({ name, src, onClose }: { name: string; src: string; onClose: () => void }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
+
+  return <dialog ref={dialogRef} onClose={onClose} aria-labelledby="stock-photo-title" className="m-auto max-h-[90vh] w-[min(90vw,640px)] rounded-xl bg-[#fbf6f1] p-4 text-[#513121] shadow-2xl backdrop:bg-black/60">
+    <div className="flex items-center justify-between gap-3">
+      <h2 id="stock-photo-title" className="font-serif text-lg font-bold">Foto de {name}</h2>
+      <button type="button" onClick={() => dialogRef.current?.close()} className="rounded-lg border border-[#dfd0c6] px-3 py-2 text-sm font-semibold">Fechar</button>
+    </div>
+    <Image src={src} alt={`Foto ampliada de ${name}`} width={800} height={800} unoptimized className="mt-4 max-h-[70vh] w-full rounded-lg object-contain" />
+  </dialog>;
+}
+
+export default function StockPreview({ demoMode = false }: { demoMode?: boolean }) {
   const [data, setData] = useState<StockData>({ products: [], movements: [], categories: [] });
+  const [demoPhotos, setDemoPhotos] = useState<Record<string, string>>({});
+  const [expandedPhoto, setExpandedPhoto] = useState<{ name: string; src: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -68,9 +87,10 @@ export default function StockPreview() {
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [categoryFormOpen, setCategoryFormOpen] = useState(false);
+  const [productCategoryFormOpen, setProductCategoryFormOpen] = useState(false);
   const [newCategory, setNewCategory] = useState("");
   const [categoryError, setCategoryError] = useState("");
-  const [formOpen, setFormOpen] = useState(false);
+  const [formOpen, setFormOpen] = useState(demoMode);
   const [withdrawalOpen, setWithdrawalOpen] = useState(false);
   const [withdrawalQuery, setWithdrawalQuery] = useState("");
   const [withdrawalCategory, setWithdrawalCategory] = useState("");
@@ -117,6 +137,11 @@ export default function StockPreview() {
   }
 
   const load = useCallback(async (signal?: AbortSignal) => {
+    if (demoMode) {
+      setLoadError("");
+      setLoading(false);
+      return;
+    }
     const id = ++loadId.current;
     setLoading(true);
     setLoadError("");
@@ -134,7 +159,7 @@ export default function StockPreview() {
     } finally {
       if (id === loadId.current && !signal?.aborted) setLoading(false);
     }
-  }, []);
+  }, [demoMode]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -152,10 +177,10 @@ export default function StockPreview() {
     return () => document.removeEventListener("click", closeCategoryMenu, true);
   }, []);
 
-  async function createCategory(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function createCategory(value: string, selectForProduct = false) {
     if (busyRef.current) return;
-    if (!newCategory.trim() || newCategory.trim().length > 80) {
+    const categoryName = value.trim();
+    if (!categoryName || categoryName.length > 80) {
       setCategoryError("Informe um nome de categoria válido.");
       return;
     }
@@ -164,20 +189,30 @@ export default function StockPreview() {
     setCategoryError("");
     setNotice("");
     try {
-      const response = await fetch("/api/portal-estoque/categorias", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: newCategory.trim() }),
-      });
-      const result = await response.json();
-      if (!response.ok) {
-        setCategoryError(result.error || "Não foi possível criar a categoria.");
-        if (response.status === 409) await load();
-        return;
+      if (demoMode) {
+        if (data.categories.some((existing) => existing.toLocaleLowerCase("pt-BR") === categoryName.toLocaleLowerCase("pt-BR"))) {
+          setCategoryError("Esta categoria já existe.");
+          return;
+        }
+        setData((current) => ({ ...current, categories: [...current.categories, categoryName].sort((a, b) => a.localeCompare(b, "pt-BR")) }));
+      } else {
+        const response = await fetch("/api/portal-estoque/categorias", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: categoryName }),
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          setCategoryError(result.error || "Não foi possível criar a categoria.");
+          if (response.status === 409) await load();
+          return;
+        }
+        if (typeof result.name !== "string" || result.name !== categoryName) throw new Error("Resposta inválida ao criar categoria.");
       }
-      if (typeof result.name !== "string" || result.name !== newCategory.trim()) throw new Error("Resposta inválida ao criar categoria.");
+      if (selectForProduct) setCategory(categoryName);
       setNewCategory("");
       setCategoryFormOpen(false);
+      setProductCategoryFormOpen(false);
       setNotice("Categoria criada.");
       await load();
     } catch (error) {
@@ -204,6 +239,22 @@ export default function StockPreview() {
     setActionError("");
     setNotice("");
     try {
+      if (demoMode) {
+        const now = new Date().toISOString();
+        const productId = `demo-product-${Date.now()}`;
+        if (photo) setDemoPhotos((current) => ({ ...current, [productId]: photo }));
+        setData((current) => ({
+          ...current,
+          categories: current.categories.some((item) => item.toLocaleLowerCase("pt-BR") === category.trim().toLocaleLowerCase("pt-BR")) ? current.categories : [...current.categories, category.trim()],
+          products: [{ id: productId, name: name.trim(), category: category.trim(), quantity: count, unitPriceCents: priceCents, hasPhoto: Boolean(photo), lastKind: "cadastro", lastAt: now }, ...current.products],
+          movements: [{ id: `demo-movement-${productId}`, productName: name.trim(), kind: "cadastro", quantity: count, createdAt: now }, ...current.movements],
+        }));
+        setName(""); setCategory(""); setQuantity(""); setPrice(""); setPhoto(null);
+        setFormOpen(false);
+        setNotice("Produto adicionado somente à prévia local.");
+        await load();
+        return;
+      }
       const response = await fetch("/api/portal-estoque", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -232,6 +283,18 @@ export default function StockPreview() {
     setActionError("");
     setNotice("");
     try {
+      if (demoMode) {
+        const now = new Date().toISOString();
+        setData((current) => ({
+          ...current,
+          products: current.products.map((item) => item.id === product.id ? { ...item, quantity: item.quantity - count, lastKind: "saida", lastAt: now } : item),
+          movements: [{ id: `demo-movement-${Date.now()}`, productName: product.name, kind: "saida", quantity: count, createdAt: now }, ...current.movements],
+        }));
+        if (clearSelection) { setWithdrawalId(""); setWithdrawalQuantity("1"); }
+        setNotice(`${count} ${count === 1 ? "unidade retirada" : "unidades retiradas"} somente da prévia local.`);
+        await load();
+        return;
+      }
       const response = await fetch("/api/portal-estoque", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -260,6 +323,7 @@ export default function StockPreview() {
   const totalCost = data.products.reduce((sum, product) => sum + BigInt(product.quantity) * BigInt(product.unitPriceCents), BigInt(0));
   const emptyCount = data.products.filter((product) => product.quantity === 0).length;
   const selectedProduct = data.products.find((product) => product.id === selectedId);
+  const photoSource = (product: Product) => demoMode ? demoPhotos[product.id] : `/api/portal-estoque/foto?id=${encodeURIComponent(product.id)}`;
   const withdrawalProducts = data.products.filter((product) => searchKey(product.name).includes(searchKey(withdrawalQuery.trim()))
     && (!withdrawalCategory || product.category.trim().toLocaleLowerCase("pt-BR") === withdrawalCategory.toLocaleLowerCase("pt-BR")));
   const withdrawalProduct = withdrawalProducts.find((product) => product.id === withdrawalId);
@@ -281,6 +345,7 @@ export default function StockPreview() {
             <h1 className="font-serif text-3xl font-bold leading-tight sm:text-4xl">Controle de Estoque</h1>
           </div>
           <p className="mt-1 text-sm text-[#6e5c52]">Acompanhe produtos, quantidades e movimentações do estoque.</p>
+          {demoMode && <p className="mt-3 rounded-lg border border-[#d6b8a3] bg-white/70 px-3 py-2 text-sm text-[#786154]">Prévia local com dados demonstrativos. As alterações não são salvas nem enviadas ao portal.</p>}
         </header>
 
         <div className="grid gap-3 sm:grid-cols-3">
@@ -305,7 +370,7 @@ export default function StockPreview() {
               <p className="text-xs font-semibold text-[#786154]">Categorias cadastradas</p>
               {data.categories.length ? <ul className="mt-2 max-h-32 space-y-1 overflow-y-auto text-sm">{data.categories.map((item) => <li key={item}>{item}</li>)}</ul> : <p className="mt-2 text-sm text-[#917969]">{available ? "Nenhuma categoria cadastrada." : "Categorias indisponíveis."}</p>}
               {!categoryFormOpen ? <button type="button" disabled={!available || busy} onClick={() => { setCategoryError(""); setCategoryFormOpen(true); }} className="mt-3 flex items-center gap-1 text-sm font-semibold text-[#89491e] disabled:opacity-50"><Plus className="size-4" aria-hidden="true" /> Criar categoria</button> : (
-                <form onSubmit={createCategory} className="mt-3 border-t border-[#ead8ca] pt-3">
+                <form onSubmit={(event) => { event.preventDefault(); void createCategory(newCategory); }} className="mt-3 border-t border-[#ead8ca] pt-3">
                   <label className="text-sm font-semibold">Nome da categoria<input required maxLength={80} disabled={busy || !available} value={newCategory} onChange={(event) => setNewCategory(event.target.value)} className={`${fieldClass} mt-1`} /></label>
                   {categoryError && <p role="alert" className="mt-2 text-sm text-red-800">{categoryError}</p>}
                   <div className="mt-3 flex flex-wrap gap-2">
@@ -385,7 +450,25 @@ export default function StockPreview() {
             </div>
             <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <label className="text-sm font-semibold">Nome do produto<input required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} className={`${fieldClass} mt-1`} /></label>
-            <label className="text-sm font-semibold">Categoria<input required maxLength={80} list="stock-categories" value={category} onChange={(event) => setCategory(event.target.value)} className={`${fieldClass} mt-1`} /><datalist id="stock-categories">{data.categories.map((item) => <option key={item} value={item} />)}</datalist></label>
+            <div className="text-sm font-semibold">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="stock-product-category">Categoria</label>
+                <button type="button" aria-label="Adicionar categoria" title="Adicionar categoria" disabled={busy || !available} onClick={() => { setCategoryError(""); setProductCategoryFormOpen((open) => !open); }} className="inline-flex size-7 items-center justify-center rounded-md border border-[#dfd0c6] text-[#89491e] hover:bg-[#f5e8de] disabled:opacity-50">
+                  <Plus className="size-4" aria-hidden="true" />
+                </button>
+              </div>
+              <input id="stock-product-category" required maxLength={80} list="stock-categories" value={category} onChange={(event) => setCategory(event.target.value)} className={`${fieldClass} mt-1`} />
+              <datalist id="stock-categories">{data.categories.map((item) => <option key={item} value={item} />)}</datalist>
+              {productCategoryFormOpen && <div className="mt-2 rounded-lg border border-[#ead8ca] bg-white p-2">
+                <label htmlFor="new-stock-product-category" className="text-xs font-semibold">Nova categoria</label>
+                <input id="new-stock-product-category" required maxLength={80} value={newCategory} onChange={(event) => setNewCategory(event.target.value)} className={`${fieldClass} mt-1`} />
+                {categoryError && <p role="alert" className="mt-1 text-xs text-red-800">{categoryError}</p>}
+                <div className="mt-2 flex gap-2">
+                  <button type="button" disabled={busy || !available} onClick={() => void createCategory(newCategory, true)} className={`${buttonClass} px-3 py-1.5`}>{busy ? "Salvando..." : "Salvar"}</button>
+                  <button type="button" disabled={busy} onClick={() => { setProductCategoryFormOpen(false); setCategoryError(""); }} className="rounded-lg border border-[#dfd0c6] px-3 py-1.5 text-xs font-semibold">Cancelar</button>
+                </div>
+              </div>}
+            </div>
             <label className="text-sm font-semibold">Quantidade<input required type="number" min="0" max="1000000" step="1" value={quantity} onChange={(event) => setQuantity(event.target.value)} className={`${fieldClass} mt-1`} /></label>
             <label className="text-sm font-semibold">Preço unitário (R$)<input required inputMode="decimal" placeholder="0,00" value={price} onChange={(event) => setPrice(event.target.value)} className={`${fieldClass} mt-1`} /></label>
             </div>
@@ -398,7 +481,7 @@ export default function StockPreview() {
 
         {available && selectedProduct && <section aria-label="Detalhes do produto" className={`${panelClass} mt-4`}>
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex items-center gap-3">{selectedProduct.hasPhoto && <Image src={`/api/portal-estoque/foto?id=${selectedProduct.id}`} alt={`Foto de ${selectedProduct.name}`} width={80} height={80} unoptimized className="size-20 rounded-lg object-cover" />}<div><h2 className="font-serif text-xl font-bold text-[#663421]">{selectedProduct.name}</h2><p className="mt-1 text-sm">{selectedProduct.category} · {selectedProduct.quantity} un. · {money(BigInt(selectedProduct.unitPriceCents))} por unidade</p></div></div>
+            <div className="flex items-center gap-3">{selectedProduct.hasPhoto && photoSource(selectedProduct) && <Image src={photoSource(selectedProduct)} alt={`Foto de ${selectedProduct.name}`} width={80} height={80} unoptimized className="size-20 rounded-lg object-cover" />}<div><h2 className="font-serif text-xl font-bold text-[#663421]">{selectedProduct.name}</h2><p className="mt-1 text-sm">{selectedProduct.category} · {selectedProduct.quantity} un. · {money(BigInt(selectedProduct.unitPriceCents))} por unidade</p></div></div>
             <button type="button" onClick={() => setSelectedId(null)} className="text-sm underline">Fechar</button>
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -414,7 +497,13 @@ export default function StockPreview() {
             </thead>
             <tbody>
               {available && filteredProducts.map((product) => <tr key={product.id} className="border-b border-[#ead8ca]">
-                <td className="px-3 py-3"><div className="flex items-center gap-2">{product.hasPhoto && <Image src={`/api/portal-estoque/foto?id=${product.id}`} alt="" width={40} height={40} unoptimized className="size-10 shrink-0 rounded object-cover" />}<button type="button" onClick={() => { setFormOpen(false); setActionError(""); setNotice(""); setSelectedId(product.id); }} className="font-semibold text-[#89491e] underline">{product.name}</button></div></td>
+                <td className="px-3 py-3"><div className="flex items-center gap-2">
+                  {product.hasPhoto && photoSource(product) && <>
+                    <Image src={photoSource(product)} alt={`Foto de ${product.name}`} width={48} height={48} unoptimized className="size-12 shrink-0 rounded object-cover" />
+                    <button type="button" aria-label={`Ampliar foto de ${product.name}`} title="Ampliar foto" onClick={() => setExpandedPhoto({ name: product.name, src: photoSource(product) })} className="rounded-md border border-[#dfd0c6] p-1.5 text-[#89491e] hover:bg-[#f5e8de]"><Maximize2 className="size-4" aria-hidden="true" /></button>
+                  </>}
+                  <button type="button" onClick={() => { setFormOpen(false); setActionError(""); setNotice(""); setSelectedId(product.id); }} className="font-semibold text-[#89491e] underline">{product.name}</button>
+                </div></td>
                 <td className="px-3 py-3">{product.category}</td>
                 <td className="px-3 py-3">{product.quantity} un.</td>
                 <td className="px-3 py-3">{money(BigInt(product.unitPriceCents))}</td>
@@ -425,6 +514,7 @@ export default function StockPreview() {
             </tbody>
           </table>
         </div>
+        {expandedPhoto && <PhotoDialog name={expandedPhoto.name} src={expandedPhoto.src} onClose={() => setExpandedPhoto(null)} />}
 
         <div className="mt-4 grid gap-3 lg:grid-cols-3">
           <section className={panelClass}>

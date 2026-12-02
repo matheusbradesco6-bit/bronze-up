@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import ts from "typescript";
+
+function load(path, require) {
+  const source = readFileSync(new URL(path, import.meta.url), "utf8");
+  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const loadedModule = { exports: {} };
+  new Function("require", "module", "exports", code)(require, loadedModule, loadedModule.exports);
+  return loadedModule.exports;
+}
+
+const appointmentHelpers = load("../src/app/portal-agendamentos/portal-appointment.ts", () => { throw new Error("Importação inesperada"); });
+const { calculateAvailableTimes, excludePastTimes, validAvailabilityAppointments, validAvailabilityBlocks } = load(
+  "../src/app/portal-agendamentos/available-times.ts",
+  (name) => {
+    if (name === "./portal-appointment") return appointmentHelpers;
+    throw new Error(`Importação inesperada: ${name}`);
+  },
+);
+const now = new Date("2026-12-01T10:00:00Z");
+const appointment = (date, time, durationMinutes, name) => ({
+  id: "1", customerName: "Teste", date, time, durationMinutes, moonBath: false,
+  services: [{ id: "servico", name }],
+});
+
+test("sugestões respeitam duração, almoço e último início", () => {
+  const single = calculateAvailableTimes("2026-12-05", [], [], false, now);
+  assert.deepEqual(single.sunray, ["09:00", "10:00", "11:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00"]);
+  assert.deepEqual(single.fiorini, single.sunray);
+  const moonBath = calculateAvailableTimes("2026-12-05", [], [], true, now);
+  assert.deepEqual(moonBath.sunray, ["09:00", "10:30", "13:00", "14:30", "16:00", "17:30"]);
+});
+
+test("considera sobreposições por máquina, bloqueios e agendamento sem máquina", () => {
+  const appointments = [
+    appointment("2026-12-05", "09:30", 75, "Sunray"),
+    appointment("2026-12-05", "16:00", 60, "Outro serviço"),
+  ];
+  const blocks = [{ start: "2026-12-05T13:15", end: "2026-12-05T14:15" }];
+  const result = calculateAvailableTimes("2026-12-05", appointments, blocks, false, now);
+  assert.deepEqual(result.sunray, ["11:00", "15:00", "17:00", "18:00"]);
+  assert.deepEqual(result.fiorini, ["09:00", "10:00", "11:00", "15:00", "17:00", "18:00"]);
+  assert.equal(result.unidentified, true);
+});
+
+test("respeita bloqueio de dia inteiro, virada de dia e horários passados em São Paulo", () => {
+  const overnight = [appointment("2026-12-04", "23:00", 660, "Fiorini")];
+  const result = calculateAvailableTimes("2026-12-05", overnight, [], false, now);
+  assert.equal(result.fiorini.includes("09:00"), false);
+  assert.equal(result.fiorini.includes("10:00"), true);
+  const allDay = [{ start: "2026-12-05T00:00", end: "2026-12-06T00:00" }];
+  assert.deepEqual(calculateAvailableTimes("2026-12-05", [], allDay, true, now).sunray, []);
+  const current = calculateAvailableTimes("2026-12-05", [], [], false, new Date("2026-12-05T14:30:00Z"));
+  assert.deepEqual(current.sunray, ["13:00", "14:00", "15:00", "16:00", "17:00", "18:00"]);
+  const later = excludePastTimes("2026-12-05", current, new Date("2026-12-05T16:00:00Z"));
+  assert.equal(later.sunray.includes("13:00"), false);
+  assert.equal(later.sunray.includes("14:00"), true);
+  assert.deepEqual(calculateAvailableTimes("2026-12-04", [], [], false, new Date("2026-12-05T14:30:00Z")).sunray, []);
+});
+
+test("dados inválidos não são aceitos como agenda livre", () => {
+  assert.equal(validAvailabilityAppointments([{ ...appointment("2026-12-05", "09:00", 60, "Sunray"), services: null }]), false);
+  assert.equal(validAvailabilityBlocks([{ start: "2026-12-05T10:00" }]), false);
+  assert.throws(() => calculateAvailableTimes("2026-12-05", [appointment("2026-02-30", "09:00", 60, "Sunray")], [], false, now), /inválido/);
+  assert.throws(() => calculateAvailableTimes("2026-12-05", [], [{ start: "2026-12-05T12:00", end: "2026-12-05T11:00" }], false, now), /inválido/);
+});

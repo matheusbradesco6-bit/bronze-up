@@ -1,7 +1,7 @@
 "use client";
 
 import CalendarAppointments from "./calendar-appointments";
-import { appointmentMachines, endTime, localDateString, type Machine, type PortalAppointment } from "./portal-appointment";
+import { appointmentCustomerNames, appointmentDepositText, appointmentMachines, endTime, localDateString, type Machine, type PortalAppointment } from "./portal-appointment";
 import type { PortalBlock } from "./portal-block";
 import { calendarEndMinutes, calendarHours, calendarStartMinutes } from "./calendar-hours";
 import CancelAppointmentButton from "./cancel-appointment-button";
@@ -81,9 +81,10 @@ export function OtherAppointments({ date, appointments, canceling, onCancel, onE
             <EditAppointmentButton appointment={appointment} disabled={canceling} onEdit={onEdit} />
             <CancelAppointmentButton appointment={appointment} disabled={canceling} onCancel={onCancel} />
             <p className="pr-14 font-semibold">{appointment.time} – {endTime(appointment.time, appointment.durationMinutes)}</p>
-            <p className="font-bold">{appointment.customerName}</p>
+            <p className="font-bold">{appointmentCustomerNames(appointment)}</p>
             <p>{appointment.services.map((service) => service.name).join(", ")}</p>
             <p>Banho de lua: {appointment.moonBath === null ? "Não informado" : appointment.moonBath ? "Sim" : "Não"}</p>
+            {appointment.depositCents != null && <p className="font-semibold">{appointmentDepositText(appointment.depositCents)}</p>}
             {appointment.notes && <p className="break-words italic">Obs.: {appointment.notes}</p>}
           </li>
         ))}

@@ -1,6 +1,8 @@
 export type PortalAppointment = {
   id: string;
   customerName: string;
+  companionName?: string | null;
+  depositCents?: number | null;
   date: string;
   time: string;
   durationMinutes: number;
@@ -14,9 +16,19 @@ export type PortalAppointmentDetail = PortalAppointment & {
   email: string;
   birthDate: string | null;
   notes: string;
+  depositCents: number | null;
+  companion?: { name: string; phone: string; email: string; birthDate: string | null } | null;
 };
 
 export type Machine = "sunray" | "fiorini";
+
+export function appointmentCustomerNames(appointment: PortalAppointment) {
+  return appointment.companionName ? `${appointment.customerName} e ${appointment.companionName}` : appointment.customerName;
+}
+
+export function appointmentDepositText(cents: number) {
+  return `A cliente deu ${(cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} em sinal`;
+}
 
 export function appointmentMachines(appointment: PortalAppointment): Machine[] {
   const names = appointment.services.map((service) => service.name.toLocaleLowerCase("pt-BR"));
