@@ -6,21 +6,50 @@ import BlockAgendaForm from "./block-agenda-form";
 import ServiceForm from "./service-form";
 import type { PortalService } from "./portal-service";
 import { appointmentDepositText, type PortalAppointmentDetail } from "./portal-appointment";
+import ClientLookup from "./client-lookup";
+import type { ClientAppointment, PortalClient, SkinType } from "./portal-client";
 
 type AppointmentDialogProps = {
   date: string;
   time: string;
   onClose: () => void;
-  onSaved: (date: string) => void;
+  onSaved: (date: string, simulated?: PortalAppointmentDetail) => void;
   onBlockSaved: () => void;
   editing?: PortalAppointmentDetail;
   demoMode?: boolean;
+  demoProfiles?: { client: PortalClient; appointments: ClientAppointment[] }[];
 };
 
 const fieldClass = "w-full min-w-0 rounded-lg border border-[#d9dce1] bg-white px-3 py-2.5 text-base text-[#333] outline-none focus:border-[#11a7c0] sm:text-sm";
 const labelClass = "text-sm font-semibold text-[#333] sm:text-right";
 const optionButtonClass = "inline-flex min-h-11 w-full min-w-0 items-center justify-center gap-2 rounded-lg border px-3 py-2 text-center text-sm font-semibold shadow-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#08788a]";
 const presetDurations = [30, 60, 75, 90];
+
+type BlockConfirmation = { id: string; start: string; end: string; allDay: boolean; reason: string; seriesId: string | null };
+
+function isBlockConfirmation(value: unknown): value is BlockConfirmation {
+  if (typeof value !== "object" || value === null) return false;
+  return "id" in value && typeof value.id === "string"
+    && "start" in value && typeof value.start === "string"
+    && "end" in value && typeof value.end === "string"
+    && "allDay" in value && value.allDay === false
+    && "reason" in value && typeof value.reason === "string"
+    && "seriesId" in value && (value.seriesId === null || typeof value.seriesId === "string");
+}
+
+function blockConfirmationMessage(blocks: BlockConfirmation[], date: string, time: string, duration: number) {
+  const start = `${date}T${time}:00.000000`;
+  const end = `${new Date(Date.parse(`${date}T${time}:00Z`) + duration * 60000).toISOString().slice(0, 19)}.000000`;
+  const display = (value: string) => `${value.slice(0, 10).split("-").reverse().join("/")} ${value.slice(11, 16)}`;
+  const details = blocks.map((block) => {
+    const remaining = [
+      ...(block.start < start ? [`${display(block.start)} até ${display(start)}`] : []),
+      ...(block.end > end ? [`${display(end)} até ${display(block.end)}`] : []),
+    ];
+    return `• ${display(block.start)} até ${display(block.end)}${block.reason ? ` (${block.reason})` : ""}\n  ${remaining.length ? `Permanecerá bloqueado: ${remaining.join(" e ")}.` : "Este bloqueio será removido."}`;
+  }).join("\n");
+  return `O agendamento avança sobre um bloqueio que afeta as duas máquinas:\n\n${details}\n\nSomente a ocorrência conflitante será ajustada. Deseja agendar e alterar o bloqueio?`;
+}
 
 function appointmentWeekday(value: string) {
   if (!/^\d{4,}-\d{2}-\d{2}$/.test(value)) return "";
@@ -31,7 +60,7 @@ function appointmentWeekday(value: string) {
   return date.toLocaleDateString("pt-BR", { weekday: "long", timeZone: "UTC" });
 }
 
-export default function AppointmentDialog({ date, time, onClose, onSaved, onBlockSaved, editing, demoMode = false }: AppointmentDialogProps) {
+export default function AppointmentDialog({ date, time, onClose, onSaved, onBlockSaved, editing, demoMode = false, demoProfiles }: AppointmentDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const companionRef = useRef<HTMLInputElement>(null);
   const focusCompanionRef = useRef(false);
@@ -39,7 +68,10 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
   const [showServiceForm, setShowServiceForm] = useState(false);
   const [serviceRows, setServiceRows] = useState(() => editing ? editing.services.map((_, index) => index) : [0]);
   const [serviceValues, setServiceValues] = useState<Record<number, string>>(() => Object.fromEntries(editing?.services.map((service, index) => [index, service.id]) ?? []));
-  const [services, setServices] = useState<PortalService[]>(() => demoMode ? [{ id: "demo-service", name: "Serviço de exemplo", priceCents: null, durationMinutes: 60 }] : []);
+  const [services, setServices] = useState<PortalService[]>(() => demoMode ? [
+    { id: "demo-sunray", name: "Sunray (exemplo)", priceCents: null, durationMinutes: 75 },
+    { id: "demo-fiorini", name: "Fiorini (exemplo)", priceCents: null, durationMinutes: 75 },
+  ] : []);
   const [serviceError, setServiceError] = useState("");
   const [serviceNotice, setServiceNotice] = useState("");
   const [loadingServices, setLoadingServices] = useState(!demoMode);
@@ -55,6 +87,14 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
   const [packageChoice, setPackageChoice] = useState<"no" | "yes">("no");
   const [durationChoice, setDurationChoice] = useState(() => editing ? (presetDurations.includes(editing.durationMinutes) ? String(editing.durationMinutes) : "manual") : "");
   const [manualDuration, setManualDuration] = useState(() => editing && !presetDurations.includes(editing.durationMinutes) ? String(editing.durationMinutes) : "");
+  const [customerName, setCustomerName] = useState(editing?.customerName ?? "");
+  const [customerPhone, setCustomerPhone] = useState(editing?.phone ?? "");
+  const [customerEmail, setCustomerEmail] = useState(editing?.email ?? "");
+  const [customerBirthDate, setCustomerBirthDate] = useState(editing?.birthDate ?? "");
+  const [skinType, setSkinType] = useState<SkinType | "">(editing?.skinType ?? "");
+  const [clientQuery, setClientQuery] = useState("");
+  const [selectedClient, setSelectedClient] = useState<PortalClient | null>(null);
+  const [selectionNotice, setSelectionNotice] = useState("");
 
   async function saveAppointment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -71,6 +111,10 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
     }
     const durationMinutes = Number(durationChoice === "manual" ? manualDuration : durationChoice);
     const moonBath = data.get("moonBath") === "yes" ? true : data.get("moonBath") === "no" ? false : null;
+    if (!editing && moonBath === null) {
+      setSaveError("Selecione se haverá banho de lua.");
+      return;
+    }
     setSaveError("");
     const depositCents = depositChoice ? Number(depositChoice) : null;
     if (depositCents !== null && (!Number.isInteger(depositCents) || depositCents < 1000 || depositCents > 10000 || depositCents % 1000 !== 0)) {
@@ -79,7 +123,36 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
     }
     if (moonBath && durationMinutes < 90 && !window.confirm(`Para banho de lua, o tempo recomendado é de pelo menos 90 minutos. O tempo selecionado é de ${durationMinutes} minutos. Deseja salvar o agendamento mesmo assim?`)) return;
     if (demoMode) {
-      onSaved(String(data.get("date")));
+      const selectedServices = data.getAll("serviceIds").map((id) => services.find((service) => service.id === id));
+      if (selectedServices.some((service) => !service) || selectedServices.length === 0) {
+        setSaveError("Selecione um serviço para a simulação.");
+        return;
+      }
+      const companion = withCompanion ? {
+        name: String(data.get("companionName") ?? "").trim(),
+        phone: String(data.get("companionPhone") ?? "").trim(),
+        email: String(data.get("companionEmail") ?? "").trim(),
+        birthDate: String(data.get("companionBirthDate") ?? "") || null,
+      } : null;
+      const simulated: PortalAppointmentDetail = {
+        id: editing?.id ?? crypto.randomUUID(),
+        simulatedClientId: selectedClient?.id ?? editing?.simulatedClientId,
+        customerName,
+        companion,
+        companionName: companion?.name ?? null,
+        phone: String(data.get("phone") ?? "").trim(),
+        email: String(data.get("email") ?? "").trim(),
+        birthDate: String(data.get("birthDate") ?? "") || null,
+        skinType: skinType || null,
+        notes: String(data.get("notes") ?? "").trim(),
+        date: String(data.get("date")),
+        time: String(data.get("time")),
+        durationMinutes,
+        moonBath,
+        depositCents,
+        services: selectedServices.filter((service): service is PortalService => !!service).map(({ id, name }) => ({ id, name })),
+      };
+      onSaved(simulated.date, simulated);
       dialogRef.current?.close();
       return;
     }
@@ -89,6 +162,9 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
     try {
       const payload = {
         ...(editing ? { id: editing.id } : {}),
+        ...(!editing && selectedClient ? selectedClient.legacyAppointmentId
+          ? { sourceAppointmentId: selectedClient.legacyAppointmentId }
+          : { selectedClientId: selectedClient.id } : {}),
         customerName,
         companion: withCompanion ? {
           name: String(data.get("companionName") ?? "").trim(),
@@ -99,6 +175,7 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
         phone: String(data.get("phone") ?? "").trim(),
         email: String(data.get("email") ?? "").trim(),
         birthDate: String(data.get("birthDate") ?? "") || null,
+        skinType: skinType || null,
         notes: String(data.get("notes") ?? "").trim(),
         date: data.get("date"),
         time: data.get("time"),
@@ -107,30 +184,44 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
         depositCents,
         serviceIds: data.getAll("serviceIds"),
       };
-      const send = (confirmedClientId?: string, confirmedCompanionId?: string) => fetch("/api/portal-agendamentos", {
+      const send = (confirmedClientId?: string, confirmedCompanionId?: string, confirmedBlocks?: BlockConfirmation[]) => fetch("/api/portal-agendamentos", {
         method: editing ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload, confirmedClientId, confirmedCompanionId }),
+        body: JSON.stringify({ ...payload, confirmedClientId, confirmedCompanionId, confirmedBlocks }),
       });
       let response = await send();
       let result = await response.json();
       let confirmedClientId: string | undefined;
       let confirmedCompanionId: string | undefined;
-      while (response.status === 409 && result.client && typeof result.client.id === "string" && typeof result.client.name === "string" && (result.participant === "companion" || !confirmedClientId)) {
-        const companion = result.participant === "companion";
-        if ((companion && confirmedCompanionId) || !window.confirm(`O telefone já pertence a "${result.client.name}". É a mesma pessoa que "${companion ? payload.companion?.name : customerName}"?`)) {
-          setSaveError("Agendamento não salvo. Confira o nome e o telefone.");
-          return;
+      let confirmedBlocks: BlockConfirmation[] | undefined;
+      let confirmations = 0;
+      while (response.status === 409 && confirmations < 5) {
+        if (result.client && typeof result.client.id === "string" && typeof result.client.name === "string") {
+          const companion = result.participant === "companion";
+          if ((companion ? confirmedCompanionId : confirmedClientId) || !window.confirm(`O telefone já pertence a "${result.client.name}". É a mesma pessoa que "${companion ? payload.companion?.name : customerName}"?`)) {
+            setSaveError("Agendamento não salvo. Confira o nome e o telefone.");
+            return;
+          }
+          if (companion) confirmedCompanionId = result.client.id;
+          else confirmedClientId = result.client.id;
+        } else if (Array.isArray(result.blocks) && result.blocks.length > 0 && result.blocks.every(isBlockConfirmation)) {
+          if (!window.confirm(blockConfirmationMessage(result.blocks, String(payload.date), String(payload.time), durationMinutes))) {
+            setSaveError("Agendamento não salvo. Os bloqueios não foram alterados.");
+            return;
+          }
+          confirmedBlocks = result.blocks;
+        } else {
+          break;
         }
-        if (companion) confirmedCompanionId = result.client.id;
-        else confirmedClientId = result.client.id;
-        response = await send(confirmedClientId, confirmedCompanionId);
+        confirmations += 1;
+        response = await send(confirmedClientId, confirmedCompanionId, confirmedBlocks);
         result = await response.json();
       }
       if (!response.ok) {
         setSaveError(result.error || "Não foi possível salvar o agendamento.");
         return;
       }
+      if (result.blocksAdjusted) onBlockSaved();
       onSaved(String(data.get("date")));
       dialogRef.current?.close();
     } catch (error) {
@@ -229,22 +320,35 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
               </div>
               <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
                 <label htmlFor="appointment-customer" className={labelClass}>{withCompanion ? "Nome cliente 1*:" : "Nome cliente*:"}</label>
-                <input id="appointment-customer" name="customerName" type="text" maxLength={120} autoComplete="off" required defaultValue={editing?.customerName} placeholder="Nome do cliente" className={fieldClass} />
+                <input id="appointment-customer" name="customerName" type="text" maxLength={120} autoComplete="off" required value={customerName} onChange={(event) => {
+                  if (selectedClient) { setSelectionNotice("Cliente desmarcada. Confira os dados antes de salvar."); setSkinType(""); }
+                  setSelectedClient(null); setCustomerName(event.target.value); setClientQuery(event.target.value);
+                }} placeholder="Nome do cliente" className={fieldClass} />
+                {!editing && <ClientLookup query={clientQuery} selected={selectedClient} demoProfiles={demoMode ? demoProfiles ?? [] : undefined} onClear={() => {
+                  setSelectedClient(null); setClientQuery(customerName); setSelectionNotice("Cliente desmarcada. Confira os dados antes de salvar."); setSkinType("");
+                }} onSelect={(client) => {
+                  setSelectedClient(client); setClientQuery(""); setSelectionNotice("");
+                  setCustomerName(client.name); setCustomerPhone(client.phone); setCustomerEmail(client.email); setCustomerBirthDate(client.birthDate ?? ""); setSkinType(client.skinType ?? "");
+                }} />}
+                {selectionNotice && <p role="status" className="text-xs text-[#72571f] sm:col-start-2">{selectionNotice}</p>}
               </div>
               <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
                 <label htmlFor="appointment-phone" className={labelClass}>{withCompanion ? "Telefone cliente 1:" : "Telefone:"}</label>
                 <div className="flex overflow-hidden rounded-lg border border-[#d9dce1] bg-white focus-within:border-[#11a7c0]">
                   <span className="flex items-center border-r border-[#d9dce1] px-3 text-sm text-[#555]">🇧🇷 +55</span>
-                  <input id="appointment-phone" name="phone" type="tel" maxLength={40} autoComplete="off" defaultValue={editing?.phone} placeholder="(00) 00000-0000" className="min-w-0 flex-1 px-3 py-2.5 text-base outline-none sm:text-sm" />
+                  <input id="appointment-phone" name="phone" type="tel" maxLength={40} autoComplete="off" value={customerPhone} onChange={(event) => {
+                    if (selectedClient) { setSelectionNotice("Cliente desmarcada. Confira os dados antes de salvar."); setSkinType(""); }
+                    setSelectedClient(null); setCustomerPhone(event.target.value); setClientQuery(event.target.value);
+                  }} placeholder="(00) 00000-0000" className="min-w-0 flex-1 px-3 py-2.5 text-base outline-none sm:text-sm" />
                 </div>
               </div>
               <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
                 <label htmlFor="appointment-email" className={labelClass}>{withCompanion ? "E-mail cliente 1:" : "E-mail:"}</label>
-                <input id="appointment-email" name="email" type="email" maxLength={254} autoComplete="email" defaultValue={editing?.email} placeholder="Digite o e-mail" className={fieldClass} />
+                <input id="appointment-email" name="email" type="email" maxLength={254} autoComplete="email" value={customerEmail} onChange={(event) => setCustomerEmail(event.target.value)} placeholder="Digite o e-mail" className={fieldClass} />
               </div>
               <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
                 <label htmlFor="appointment-birth-date" className={labelClass}>{withCompanion ? "Data de nascimento cliente 1:" : "Data de nascimento:"}</label>
-                <input id="appointment-birth-date" name="birthDate" type="date" min="0001-01-01" max="9999-12-31" defaultValue={editing?.birthDate ?? ""} className={fieldClass} />
+                <input id="appointment-birth-date" name="birthDate" type="date" min="0001-01-01" max="9999-12-31" value={customerBirthDate} onChange={(event) => setCustomerBirthDate(event.target.value)} className={fieldClass} />
               </div>
             </div>
 
@@ -278,13 +382,21 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
                   <input id="appointment-companion-birth-date" name="companionBirthDate" type="date" min="0001-01-01" max="9999-12-31" defaultValue={editing?.companion?.birthDate ?? ""} className={fieldClass} />
                 </div>
               </>}
-              <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-start">
-                <label htmlFor="appointment-notes" className={`${labelClass} sm:pt-3`}>Observações:</label>
-                <textarea id="appointment-notes" name="notes" rows={3} maxLength={2000} defaultValue={editing?.notes} placeholder="Opcional" className={fieldClass} />
-              </div>
             </div>
 
             <div className="grid content-start gap-5 lg:order-2">
+              <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
+                <label htmlFor="appointment-skin-type" className={labelClass}>{withCompanion ? "Tipo de pele cliente 1:" : "Tipo de pele:"}</label>
+                <select id="appointment-skin-type" value={skinType} onChange={(event) => {
+                  const value = event.target.value;
+                  if (value === "" || value === "branca" || value === "parda" || value === "negra") setSkinType(value);
+                }} className={fieldClass}>
+                  <option value="">Opcional</option>
+                  <option value="branca">Branca</option>
+                  <option value="parda">Parda</option>
+                  <option value="negra">Negra</option>
+                </select>
+              </div>
               <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-start">
                 <div className="sm:pt-3 sm:text-right">
                   <label htmlFor="appointment-service" className={labelClass}>Serviço*:</label>
@@ -341,10 +453,13 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
               <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
                 <span id="moon-bath-label" className={labelClass}>Banho de lua:</span>
                 <div role="radiogroup" aria-labelledby="moon-bath-label" className="flex flex-wrap items-center gap-4 text-sm">
-                  <label className="flex items-center gap-2"><input type="radio" name="moonBath" value="yes" defaultChecked={editing?.moonBath === true} /> Sim</label>
+                  <label className="flex items-center gap-2"><input type="radio" name="moonBath" value="yes" required={!editing} defaultChecked={editing?.moonBath === true} /> Sim</label>
                   <label className="flex items-center gap-2"><input type="radio" name="moonBath" value="no" defaultChecked={editing?.moonBath === false} /> Não</label>
-                  <label className="flex items-center gap-2"><input type="radio" name="moonBath" value="unspecified" defaultChecked={editing?.moonBath === null} /> Não informado</label>
                 </div>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-start">
+                <label htmlFor="appointment-notes" className={`${labelClass} sm:pt-3`}>Observações:</label>
+                <textarea id="appointment-notes" name="notes" rows={3} maxLength={2000} defaultValue={editing?.notes} placeholder="Opcional" className={fieldClass} />
               </div>
             </div>
 

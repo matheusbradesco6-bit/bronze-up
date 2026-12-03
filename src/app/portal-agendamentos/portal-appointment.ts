@@ -1,3 +1,5 @@
+import type { SkinType } from "./portal-client";
+
 export type PortalAppointment = {
   id: string;
   customerName: string;
@@ -12,9 +14,11 @@ export type PortalAppointment = {
 };
 
 export type PortalAppointmentDetail = PortalAppointment & {
+  simulatedClientId?: string;
   phone: string;
   email: string;
   birthDate: string | null;
+  skinType?: SkinType | null;
   notes: string;
   depositCents: number | null;
   companion?: { name: string; phone: string; email: string; birthDate: string | null } | null;

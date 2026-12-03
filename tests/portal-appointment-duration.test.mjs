@@ -42,11 +42,12 @@ function findElement(element, predicate) {
   return null;
 }
 
-async function submit({ minutes, moonBath, confirmResult = true, editing = true, depositCents = null, changeDeposit }) {
+async function submit({ minutes, moonBath, confirmResult = true, editing = true, depositCents = null, changeDeposit, demoMode = false }) {
   const original = { window: globalThis.window, fetch: globalThis.fetch, FormData: globalThis.FormData };
   const confirmations = [];
   const requests = [];
   const saved = [];
+  const simulated = [];
   globalThis.window = { confirm: (message) => { confirmations.push(message); return confirmResult; } };
   globalThis.fetch = async (_url, options) => {
     requests.push({ method: options.method, body: JSON.parse(options.body) });
@@ -54,13 +55,14 @@ async function submit({ minutes, moonBath, confirmResult = true, editing = true,
   };
   globalThis.FormData = class {
     get(name) { return { customerName: "Cliente", date: "2026-11-29", time: "08:00", moonBath }[name] ?? null; }
-    getAll(name) { return name === "serviceIds" ? ["service-id"] : []; }
+    getAll(name) { return name === "serviceIds" ? [demoMode ? "demo-sunray" : "service-id"] : []; }
   };
   try {
     states = [];
     const props = {
       date: "2026-11-29", time: "08:00", onClose() {}, onBlockSaved() {},
-      onSaved: (date) => saved.push(date),
+      demoMode,
+      onSaved: (date, appointment) => { saved.push(date); if (appointment) simulated.push(appointment); },
       ...(editing ? { editing: { id: "appointment-id", durationMinutes: minutes, moonBath: moonBath === "yes", services: [], depositCents } } : {}),
     };
     const render = () => { stateIndex = 0; return AppointmentDialog(props); };
@@ -88,11 +90,20 @@ async function submit({ minutes, moonBath, confirmResult = true, editing = true,
     const form = findElement(tree, (element) => element.type === "form");
     assert.ok(form);
     await form.props.onSubmit({ preventDefault() {}, currentTarget: {} });
-    return { confirmations, requests, saved };
+    return { confirmations, requests, saved, simulated };
   } finally {
     Object.assign(globalThis, original);
   }
 }
+
+test("agendamento simulado preserva máquina e duração sem chamar a API", async () => {
+  const result = await submit({ minutes: 75, moonBath: "no", editing: false, demoMode: true });
+  assert.equal(result.requests.length, 0);
+  assert.equal(result.saved.length, 1);
+  assert.equal(result.simulated[0].durationMinutes, 75);
+  assert.deepEqual(result.simulated[0].services, [{ id: "demo-sunray", name: "Sunray (exemplo)" }]);
+  assert.equal(result.simulated[0].time, "08:00");
+});
 
 test("menos de 90 minutos com banho de lua exige confirmação antes de salvar", async () => {
   const cancelled = await submit({ minutes: 89, moonBath: "yes", confirmResult: false });

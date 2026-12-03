@@ -11,6 +11,7 @@ const loadedModule = { exports: {} };
 const jsx = (type, props) => ({ type, props });
 const localRequire = (name) => {
   if (name === "react/jsx-runtime") return { jsx, jsxs: jsx };
+  if (name === "react") return { useMemo: (callback) => callback() };
   if (name === "./calendar-hours") return { calendarStartMinutes: 480, calendarEndMinutes: 600, calendarHours: [8, 9] };
   if (name === "./portal-appointment") return { localDateString: (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}` };
   return { __esModule: true, default: () => null };
@@ -26,7 +27,7 @@ function elements(element, predicate) {
 }
 
 function render(blocks) {
-  return MachineCalendar({ date: new Date(2026, 10, 29), appointments: [], blocks, blocksUnavailable: false, onSlot() {}, canceling: false, onCancel() {}, onEdit() {} });
+  return MachineCalendar({ date: new Date(2026, 10, 29), appointments: [], blocks, blocksUnavailable: false, suggestionsUnavailable: true, onSlot() {}, canceling: false, onCancel() {}, onEdit() {} });
 }
 
 test("dia inteiro mostra uma única folga e mantém horários bloqueados nas duas máquinas", () => {

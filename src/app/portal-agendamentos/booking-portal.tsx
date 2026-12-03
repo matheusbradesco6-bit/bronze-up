@@ -2,10 +2,11 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import AppointmentDialog from "./appointment-dialog";
 import AvailableTimesPanel from "./available-times-panel";
+import { validAvailabilityAppointments, validAvailabilityBlocks } from "./available-times";
 import AppointmentList from "./appointment-list";
 import ClientList from "./client-list";
 import BirthdayList from "./birthday-list";
@@ -22,6 +23,7 @@ import MiniCalendar from "./mini-calendar";
 import MonthCalendar from "./month-calendar";
 import { appointmentCustomerNames, appointmentDepositText, endTime, localDateString, type PortalAppointment, type PortalAppointmentDetail } from "./portal-appointment";
 import type { PortalBlock } from "./portal-block";
+import { simulatedClientProfiles } from "./portal-client";
 import { calendarHours } from "./calendar-hours";
 import { shiftCalendarDate, type CalendarView } from "./calendar-date";
 import "./calendar-mobile.css";
@@ -92,6 +94,8 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
   const editLoadingRef = useRef(false);
   const [blockDate, setBlockDate] = useState<Date | null>(null);
   const [appointments, setAppointments] = useState<PortalAppointment[]>([]);
+  const simulatedAppointments = useRef<Record<string, PortalAppointmentDetail>>({});
+  const [suggestionsNow, setSuggestionsNow] = useState(() => new Date());
   const [loadingAppointments, setLoadingAppointments] = useState(!demoMode);
   const [appointmentError, setAppointmentError] = useState("");
   const appointmentLoadId = useRef(0);
@@ -123,6 +127,19 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
   }, []);
 
   async function editAppointment(id: string) {
+    if (demoMode) {
+      const detail = simulatedAppointments.current[id];
+      if (!detail) {
+        setEditError("Não foi possível encontrar o agendamento simulado.");
+        return;
+      }
+      const [year, month, day] = detail.date.split("-").map(Number);
+      const phone = detail.phone.replace(/\D/g, "");
+      const clientId = detail.simulatedClientId ?? (phone ? `telefone-${phone}` : `${detail.id}-0`);
+      const profile = demoProfiles.find((entry) => entry.client.id === clientId);
+      setAppointment({ date: new Date(year, month - 1, day), time: detail.time, editing: { ...detail, skinType: profile?.client.skinType ?? null } });
+      return;
+    }
     if (editLoadingRef.current) return;
     editLoadingRef.current = true;
     setLoadingEdit(true);
@@ -152,6 +169,7 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
         setBlocksError(result.error || "Não foi possível carregar os bloqueios.");
         return;
       }
+      if (!validAvailabilityBlocks(result.blocks)) throw new Error("Dados de bloqueios inválidos.");
       setBlocks(result.blocks);
     } catch (error) {
       if (!signal?.aborted && id === blocksLoadId.current) {
@@ -175,6 +193,7 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
         setAppointmentError(result.error || "Não foi possível carregar os agendamentos.");
         return;
       }
+      if (!validAvailabilityAppointments(result.appointments)) throw new Error("Dados de agendamentos inválidos.");
       setAppointments(result.appointments);
     } catch (error) {
       if (!signal?.aborted && loadId === appointmentLoadId.current) {
@@ -187,6 +206,13 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
   }, []);
 
   async function cancelAppointment(item: PortalAppointment) {
+    if (demoMode) {
+      if (!window.confirm(`Remover o agendamento simulado de ${appointmentCustomerNames(item)}?`)) return;
+      delete simulatedAppointments.current[item.id];
+      setAppointments((current) => current.filter((entry) => entry.id !== item.id));
+      setDemoNotice("Agendamento simulado removido. Nenhum dado real foi alterado.");
+      return;
+    }
     if (cancelingAppointmentRef.current || !window.confirm(`Cancelar o agendamento de ${appointmentCustomerNames(item)} em ${item.date.split("-").reverse().join("/")} às ${item.time}? O agendamento será excluído definitivamente, mas o cadastro das clientes será mantido.`)) return;
     cancelingAppointmentRef.current = true;
     setCancelingAppointment(true);
@@ -222,6 +248,16 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
   useEffect(() => {
     setSelectedDate(new Date());
     setMenuVisible(window.matchMedia("(min-width: 768px)").matches);
+  }, []);
+
+  useEffect(() => {
+    const update = () => setSuggestionsNow(new Date());
+    const interval = window.setInterval(update, 30000);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", update);
+    };
   }, []);
 
   useEffect(() => {
@@ -269,6 +305,10 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
     const start = Date.parse(`${item.date}T${item.time}:00Z`);
     return start < dayStart + 86400000 && start + item.durationMinutes * 60000 > dayStart;
   });
+  const demoProfiles = useMemo(() => demoMode ? simulatedClientProfiles(appointments.flatMap((item) => {
+    const detail = simulatedAppointments.current[item.id];
+    return detail ? [detail] : [];
+  })) : [], [demoMode, appointments]);
 
   function moveDate(direction: -1 | 1, period: CalendarView) {
     setSelectedDate((current) => current ? shiftCalendarDate(current, direction, period) : current);
@@ -315,7 +355,7 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
         </div>
       </header>
 
-      {demoMode && <div role="status" className="bg-[#fff4d8] px-4 py-2 text-sm text-[#674916]">Prévia local: dados simulados, sem acessar ou salvar cadastros reais.{demoNotice && ` ${demoNotice}`}</div>}
+      {demoMode && <div role="status" className="bg-[#fff4d8] px-4 py-2 text-sm text-[#674916]">Prévia local: dados simulados, sem acessar ou salvar cadastros reais. Os testes ficam nesta aba até recarregar.{demoNotice && ` ${demoNotice}`}</div>}
 
       <div className="flex min-h-[calc(100vh-62px)] flex-col md:flex-row">
         <aside id="portal-menu" className={`${menuVisible ? "flex" : "hidden"} shrink-0 flex-col bg-[#f7e9e5] text-[#3d2b13] md:w-[138px]`}>
@@ -447,9 +487,9 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
 
         {section === "availability" ? (
           selectedDate ? <AvailableTimesPanel date={selectedDate} moonBath={availabilityMoonBath} demoMode={demoMode} onDateChange={setSelectedDate} /> : <p role="status" className="p-6 text-sm">Carregando data...</p>
-        ) : demoMode && section !== "calendar" && section !== "stock" ? (
+        ) : demoMode && section !== "calendar" && section !== "stock" && section !== "clients" ? (
           <section className="min-w-0 flex-1 p-6" role="status">Esta seção ainda não está disponível na prévia local.</section>
-        ) : section === "stock" ? <StockPreview demoMode={demoMode} /> : section === "services" ? <ServiceList /> : section === "packages" ? <PackageList /> : section === "absent" ? <AbsentClients onViewClient={(code) => { setClientCode(code); setSection("clients"); }} /> : section === "loyalty" ? <LoyaltyList onViewClient={(code) => { setClientCode(code); setSection("clients"); }} /> : section === "birthdays" ? <BirthdayList key={clientsVersion} onViewClient={(code) => { setClientCode(code); setSection("clients"); }} /> : section === "clients" ? <ClientList key={clientsVersion} initialCode={clientCode} /> : section === "list" ? <div className="min-w-0 flex-1">{editError && <p role="alert" className="px-4 pt-4 text-sm text-red-700">{editError}</p>}{loadingEdit && <p role="status" className="px-4 pt-4 text-sm">Carregando agendamento...</p>}<AppointmentList appointments={appointments} loading={loadingAppointments || loadingEdit} loadError={appointmentError} onRetry={() => void loadAppointments()} onEdit={(id) => void editAppointment(id)} /></div> : section === "blocks" ? <BlocksList blocks={blocks} loading={loadingBlocks} loadError={blocksError} onRetry={() => void loadBlocks()} onCreate={() => setBlockDate(selectedDate ?? new Date())} /> : (
+        ) : section === "stock" ? <StockPreview demoMode={demoMode} /> : section === "services" ? <ServiceList /> : section === "packages" ? <PackageList /> : section === "absent" ? <AbsentClients onViewClient={(code) => { setClientCode(code); setSection("clients"); }} /> : section === "loyalty" ? <LoyaltyList onViewClient={(code) => { setClientCode(code); setSection("clients"); }} /> : section === "birthdays" ? <BirthdayList key={clientsVersion} onViewClient={(code) => { setClientCode(code); setSection("clients"); }} /> : section === "clients" ? <ClientList key={clientsVersion} initialCode={clientCode} demoClients={demoMode ? demoProfiles.map((entry) => entry.client) : undefined} demoHistories={demoMode ? Object.fromEntries(demoProfiles.map((entry) => [entry.client.id, entry.appointments])) : undefined} /> : section === "list" ? <div className="min-w-0 flex-1">{editError && <p role="alert" className="px-4 pt-4 text-sm text-red-700">{editError}</p>}{loadingEdit && <p role="status" className="px-4 pt-4 text-sm">Carregando agendamento...</p>}<AppointmentList appointments={appointments} loading={loadingAppointments || loadingEdit} loadError={appointmentError} onRetry={() => void loadAppointments()} onEdit={(id) => void editAppointment(id)} /></div> : section === "blocks" ? <BlocksList blocks={blocks} loading={loadingBlocks} loadError={blocksError} onRetry={() => void loadBlocks()} onCreate={() => setBlockDate(selectedDate ?? new Date())} /> : (
         <>
         <aside className={`${isReminderSection ? "block" : "hidden"} shrink-0 border-b border-[#d7d7d7] bg-[#f7f7f7] p-3 md:block md:w-[190px] md:border-b-0 md:border-r md:p-2`}>
           <MiniCalendar selectedDate={selectedDate} onMonth={setSelectedDate} onDay={(date) => { setSelectedDate(date); if (!isReminderSection) setView("daily"); }} />
@@ -482,6 +522,7 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
           </section>
         ) : (
         <section className="min-w-0 flex-1 overflow-hidden">
+          {editError && <p role="alert" className="bg-[#fff9eb] px-4 py-3 text-sm text-red-700">{editError}</p>}
           {cancelError && <p role="alert" className="bg-[#fff9eb] px-4 py-3 text-sm text-red-700">{cancelError} <button type="button" onClick={() => { setCancelError(""); void loadAppointments(); }} className="underline">Atualizar agenda</button></p>}
           {appointmentError && <p role="alert" className="bg-[#fff9eb] px-4 py-3 text-sm text-red-700">{appointmentError} <button type="button" onClick={() => void loadAppointments()} className="underline">Tentar novamente</button></p>}
           {loadingAppointments && <p role="status" className="bg-[#fff9eb] px-4 py-2 text-sm">Carregando agendamentos...</p>}
@@ -506,6 +547,14 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
               <button type="button" onClick={() => setSelectedDate(new Date())} className="min-h-11 rounded px-2 hover:bg-white/10 sm:min-h-0 sm:py-1">Hoje</button>
             </div>
           </div>
+
+          {view !== "monthly" && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[#e4d8c8] bg-[#fffaf2] px-3 py-2 text-xs text-[#594636]">
+            <span className="font-semibold">Sugestões:</span>
+            <span className="rounded bg-[#e6f4ec] px-1 font-semibold text-[#216442]">Sem BDL · 1h15</span>
+            <span className="rounded bg-[#f1e8fa] px-1 font-semibold text-[#663b81]">Com BDL · 1h30</span>
+            <span>São alternativas, não reservas. As sugestões evitam o almoço das 12h às 13h. Confira a máquina e o atendimento ao agendar. Agendamento sem máquina bloqueia sugestões nas duas.</span>
+            {(loadingAppointments || !!appointmentError || loadingBlocks || !!blocksError) && <span className="font-semibold text-red-800">Sugestões indisponíveis até carregar a agenda e os bloqueios.</span>}
+          </div>}
 
           {view === "daily" && selectedDate && (
             <section aria-label="Agendamentos do dia" className="border-b border-[#dedede] bg-[#fffaf2] p-3 md:hidden">
@@ -542,7 +591,7 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
               {calendarHours.map((hour) => (
                 <div key={hour} className="h-[calc(4*var(--quarter-height))]">
                   {quarterHours.map((minute) => (
-                    <div key={minute} className={`flex h-[var(--quarter-height)] items-center justify-end px-1 text-[11px] text-[#626262] ${minute === 0 ? "border-t border-[#d8d8d8] font-semibold" : ""}`}>
+                    <div key={minute} className={`flex h-[var(--quarter-height)] items-center justify-end px-1 text-[11px] ${minute === 0 ? "border-t border-[#d8d8d8]" : ""} ${minute % 30 === 0 ? "font-bold text-[#b3262e]" : "text-[#626262]"}`}>
                       {String(hour).padStart(2, "0")}:{String(minute).padStart(2, "0")}
                     </div>
                   ))}
@@ -555,7 +604,7 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
                 Bronze Up · Agenda
               </div>
               {selectedDate && <>
-                <MachineCalendar date={selectedDate} appointments={appointments} blocks={blocks} blocksUnavailable={loadingBlocks || !!blocksError} onSlot={(date, time) => setAppointment({ date, time })} canceling={cancelingAppointment} onCancel={(item) => void cancelAppointment(item)} onEdit={(item) => void editAppointment(item.id)} />
+                <MachineCalendar date={selectedDate} appointments={appointments} blocks={blocks} blocksUnavailable={loadingBlocks || !!blocksError} suggestionsUnavailable={loadingAppointments || !!appointmentError || loadingBlocks || !!blocksError} now={suggestionsNow} onSlot={(date, time) => setAppointment({ date, time })} canceling={cancelingAppointment} onCancel={(item) => void cancelAppointment(item)} onEdit={(item) => void editAppointment(item.id)} />
                 <OtherAppointments date={selectedDate} appointments={appointments} canceling={cancelingAppointment} onCancel={(item) => void cancelAppointment(item)} onEdit={(item) => void editAppointment(item.id)} />
               </>}
             </div>
@@ -570,7 +619,7 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
                           {calendarHours.map((hour) => (
                             <div key={hour} className="h-[calc(4*var(--quarter-height))]">
                               {quarterHours.map((minute) => (
-                                <div key={minute} className={`flex h-[var(--quarter-height)] items-center justify-end px-1 text-[11px] text-[#626262] ${minute === 0 ? "border-t border-[#d8d8d8] font-semibold" : ""}`}>
+                                <div key={minute} className={`flex h-[var(--quarter-height)] items-center justify-end px-1 text-[11px] ${minute === 0 ? "border-t border-[#d8d8d8]" : ""} ${minute % 30 === 0 ? "font-bold text-[#b3262e]" : "text-[#626262]"}`}>
                                   {String(hour).padStart(2, "0")}:{String(minute).padStart(2, "0")}
                                 </div>
                               ))}
@@ -584,7 +633,7 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
                               <div className={`flex h-[42px] items-center justify-center border-b border-[#dedede] bg-[#f4f4f4] text-xs capitalize text-[#555] ${isSelected ? "font-bold" : ""}`}>
                                 {weekdays[date.getDay()]} {date.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}
                               </div>
-                              <MachineCalendar date={date} appointments={appointments} blocks={blocks} blocksUnavailable={loadingBlocks || !!blocksError} onSlot={(slotDate, time) => setAppointment({ date: slotDate, time })} canceling={cancelingAppointment} onCancel={(item) => void cancelAppointment(item)} onEdit={(item) => void editAppointment(item.id)} />
+                              <MachineCalendar date={date} appointments={appointments} blocks={blocks} blocksUnavailable={loadingBlocks || !!blocksError} suggestionsUnavailable={loadingAppointments || !!appointmentError || loadingBlocks || !!blocksError} now={suggestionsNow} onSlot={(slotDate, time) => setAppointment({ date: slotDate, time })} canceling={cancelingAppointment} onCancel={(item) => void cancelAppointment(item)} onEdit={(item) => void editAppointment(item.id)} />
                               <OtherAppointments date={date} appointments={appointments} canceling={cancelingAppointment} onCancel={(item) => void cancelAppointment(item)} onEdit={(item) => void editAppointment(item.id)} />
                             </div>
                           );
@@ -600,17 +649,22 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
       {appointment && (
         <AppointmentDialog
           demoMode={demoMode}
+          demoProfiles={demoMode ? demoProfiles : undefined}
           date={localDateString(appointment.date)}
           time={appointment.time}
           editing={appointment.editing}
           onBlockSaved={() => void loadBlocks()}
           onClose={() => setAppointment(null)}
-          onSaved={(date) => {
+          onSaved={(date, simulated) => {
             const [year, month, day] = date.split("-").map(Number);
             setSelectedDate(new Date(year, month - 1, day));
             setClientsVersion((version) => version + 1);
-            if (demoMode) setDemoNotice("Simulação concluída. Nenhum dado foi salvo.");
-            else void loadAppointments();
+            if (demoMode && simulated) {
+              simulatedAppointments.current[simulated.id] = simulated;
+              setAppointments((current) => [...current.filter((entry) => entry.id !== simulated.id), simulated]);
+              setDemoNotice("Agendamento simulado na prévia. Nenhum dado real foi alterado.");
+            }
+            else if (!demoMode) void loadAppointments();
           }}
         />
       )}

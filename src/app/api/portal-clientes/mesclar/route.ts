@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   try {
     const merged = await sql.begin("isolation level read committed", async (tx) => {
       await tx`select pg_advisory_xact_lock(74328910)`;
-      const clients = await tx<{ id: string; phone: string; email: string; birth_date: string | null; notes: string }[]>`select id, phone, email, birth_date::text, notes from public.portal_clients where id in (${targetId}, ${sourceId}) order by id for update`;
+      const clients = await tx<{ id: string; phone: string; email: string; birth_date: string | null; notes: string; skin_type: string | null }[]>`select id, phone, email, birth_date::text, notes, skin_type from public.portal_clients where id in (${targetId}, ${sourceId}) order by id for update`;
       const target = clients.find((client) => client.id === targetId);
       const source = clients.find((client) => client.id === sourceId);
       if (!target || !source) return false;
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
       await tx`update public.portal_appointments set client_id=${targetId} where client_id=${sourceId}`;
       await tx`update public.portal_appointments set companion_client_id=${targetId} where companion_client_id=${sourceId}`;
       await tx`delete from public.portal_clients where id=${sourceId}`;
-      await tx`update public.portal_clients set phone=${target.phone || source.phone}, email=${target.email || source.email}, birth_date=${target.birth_date || source.birth_date}, notes=${target.notes || source.notes} where id=${targetId}`;
+      await tx`update public.portal_clients set phone=${target.phone || source.phone}, email=${target.email || source.email}, birth_date=${target.birth_date || source.birth_date}, notes=${target.notes || source.notes}, skin_type=${target.skin_type ?? source.skin_type ?? null} where id=${targetId}`;
       return true;
     });
     if (merged === "shared") return NextResponse.json({ error: "Não é possível mesclar clientes que participam do mesmo agendamento." }, { status: 409 });

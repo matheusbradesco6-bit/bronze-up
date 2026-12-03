@@ -1,6 +1,8 @@
 "use client";
 
+import { useMemo } from "react";
 import CalendarAppointments from "./calendar-appointments";
+import { calculateAgendaSuggestions, validAvailabilityAppointments, validAvailabilityBlocks } from "./available-times";
 import { appointmentCustomerNames, appointmentDepositText, appointmentMachines, endTime, localDateString, type Machine, type PortalAppointment } from "./portal-appointment";
 import type { PortalBlock } from "./portal-block";
 import { calendarEndMinutes, calendarHours, calendarStartMinutes } from "./calendar-hours";
@@ -13,7 +15,21 @@ const machines: { id: Machine; name: string; color: string }[] = [
   { id: "fiorini", name: "Fiorini", color: "bg-gradient-to-r from-[#e7b650] via-[#ffe18a] to-[#e7b650] text-[#533b0d]" },
 ];
 
-export function MachineCalendar({ date, appointments, blocks, blocksUnavailable, onSlot, canceling, onCancel, onEdit }: { date: Date; appointments: PortalAppointment[]; blocks: PortalBlock[]; blocksUnavailable: boolean; onSlot: (date: Date, time: string) => void; canceling: boolean; onCancel: (appointment: PortalAppointment) => void; onEdit: (appointment: PortalAppointment) => void }) {
+export function MachineCalendar({ date, appointments, blocks, blocksUnavailable, suggestionsUnavailable, now, onSlot, canceling, onCancel, onEdit }: { date: Date; appointments: PortalAppointment[]; blocks: PortalBlock[]; blocksUnavailable: boolean; suggestionsUnavailable: boolean; now: Date; onSlot: (date: Date, time: string) => void; canceling: boolean; onCancel: (appointment: PortalAppointment) => void; onEdit: (appointment: PortalAppointment) => void }) {
+  const dateString = localDateString(date);
+  const suggestions = useMemo(() => {
+    if (suggestionsUnavailable) return null;
+    try {
+      if (!validAvailabilityAppointments(appointments) || !validAvailabilityBlocks(blocks)) throw new Error("Dados inválidos na agenda.");
+      return {
+        withoutMoon: calculateAgendaSuggestions(dateString, appointments, blocks, false, now),
+        withMoon: calculateAgendaSuggestions(dateString, appointments, blocks, true, now),
+      };
+    } catch (error) {
+      console.error("Falha ao calcular sugestões da agenda:", error);
+      return null;
+    }
+  }, [appointments, blocks, dateString, now, suggestionsUnavailable]);
   const dayStart = Date.parse(`${localDateString(date)}T00:00:00Z`);
   const intervals = blocks.map((block) => ({
     block,
@@ -23,6 +39,8 @@ export function MachineCalendar({ date, appointments, blocks, blocksUnavailable,
   const allDayBlocks = intervals.filter(({ block }) => block.allDay);
   const allDayReasons = allDayBlocks.map(({ block }) => block.reason).filter(Boolean).join("; ");
   return (
+    <>
+    {!suggestionsUnavailable && !suggestions && <p role="alert" className="absolute z-30 bg-[#fff1ef] p-2 text-xs text-red-800">Não foi possível calcular as sugestões. Confira os dados da agenda.</p>}
     <div className="relative grid grid-cols-2" style={{ containerType: "inline-size" }}>
       {machines.map((machine) => (
         <section key={machine.id} aria-label={`Agenda ${machine.name}`} className="min-w-0 border-r border-[#dedede]">
@@ -34,16 +52,20 @@ export function MachineCalendar({ date, appointments, blocks, blocksUnavailable,
                   const time = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
                   const slot = hour * 60 + minute;
                   const blocked = intervals.some(({ start, end }) => start < slot + 15 && end > slot);
+                  const withoutMoon = suggestions?.withoutMoon[machine.id].includes(time);
+                  const withMoon = suggestions?.withMoon[machine.id].includes(time);
                   return (
                     <button
                       type="button"
                       key={minute}
-                      aria-label={`Novo agendamento ${machine.name} em ${date.toLocaleDateString("pt-BR")} às ${time}`}
+                      aria-label={`Novo agendamento ${machine.name} em ${date.toLocaleDateString("pt-BR")} às ${time}${withoutMoon ? ", sugestão sem banho de lua" : ""}${withMoon ? ", sugestão com banho de lua" : ""}`}
                       disabled={blocked || blocksUnavailable}
                       onClick={() => onSlot(date, time)}
-                      className={`block h-[var(--quarter-height)] w-full px-2 text-left text-[10px] font-semibold text-transparent enabled:hover:bg-[#d9efeb] enabled:hover:text-[#292929] enabled:hover:ring-1 enabled:hover:ring-inset enabled:hover:ring-[#6fdbc9] focus-visible:bg-[#d9efeb] focus-visible:text-[#292929] ${minute > 0 ? "border-t border-dotted border-[#d7d7d7]" : ""}`}
+                      className={`group flex h-[var(--quarter-height)] w-full items-center gap-1 overflow-hidden px-1 text-left text-[10px] font-semibold enabled:hover:bg-[#d9efeb] enabled:hover:ring-1 enabled:hover:ring-inset enabled:hover:ring-[#6fdbc9] focus-visible:bg-[#d9efeb] ${minute > 0 ? "border-t border-dotted border-[#d7d7d7]" : ""}`}
                     >
-                      {time}
+                      {withoutMoon && <span className="whitespace-nowrap rounded bg-[#e6f4ec] px-1 text-[#216442]">Sem BDL</span>}
+                      {withMoon && <span className="whitespace-nowrap rounded bg-[#f1e8fa] px-1 text-[#663b81]">Com BDL</span>}
+                      {!withoutMoon && !withMoon && <span className="text-transparent group-enabled:group-hover:text-[#292929] group-focus-visible:text-[#292929]">{time}</span>}
                     </button>
                   );
                 })}
@@ -66,6 +88,7 @@ export function MachineCalendar({ date, appointments, blocks, blocksUnavailable,
         </div>
       )}
     </div>
+    </>
   );
 }
 

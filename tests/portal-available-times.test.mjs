@@ -12,7 +12,7 @@ function load(path, require) {
 }
 
 const appointmentHelpers = load("../src/app/portal-agendamentos/portal-appointment.ts", () => { throw new Error("Importação inesperada"); });
-const { calculateAvailableTimes, excludePastTimes, fetchAvailabilityData, validAvailabilityAppointments, validAvailabilityBlocks } = load(
+const { calculateAgendaSuggestions, calculateAvailableTimes, excludePastTimes, fetchAvailabilityData, validAvailabilityAppointments, validAvailabilityBlocks } = load(
   "../src/app/portal-agendamentos/available-times.ts",
   (name) => {
     if (name === "./portal-appointment") return appointmentHelpers;
@@ -65,6 +65,47 @@ test("dados inválidos não são aceitos como agenda livre", () => {
   assert.equal(validAvailabilityBlocks([{ start: "2026-12-05T10:00" }]), false);
   assert.throws(() => calculateAvailableTimes("2026-12-05", [appointment("2026-02-30", "09:00", 60, "Sunray")], [], false, now), /inválido/);
   assert.throws(() => calculateAvailableTimes("2026-12-05", [], [{ start: "2026-12-05T12:00", end: "2026-12-05T11:00" }], false, now), /inválido/);
+});
+
+test("sugestões da agenda respeitam 1h15 sem BDL e evitam o almoço", () => {
+  const withoutMoon = calculateAgendaSuggestions("2026-12-05", [], [], false, now);
+  const withMoon = calculateAgendaSuggestions("2026-12-05", [], [], true, now);
+  assert.deepEqual(withoutMoon.sunray, ["09:00", "10:15", "13:00", "14:15", "15:30", "16:45", "18:00"]);
+  assert.deepEqual(withMoon.sunray, ["09:00", "10:30", "13:00", "14:30", "16:00", "17:30"]);
+  assert.deepEqual(withoutMoon.sunray, withoutMoon.fiorini);
+  assert.deepEqual(withMoon.sunray, withMoon.fiorini);
+});
+
+test("sugestões se adaptam a atendimentos por máquina e bloqueios", () => {
+  const appointments = [appointment("2026-12-05", "09:30", 75, "Sunray")];
+  const blocks = [{ start: "2026-12-05T13:15", end: "2026-12-05T14:15" }];
+  const withoutMoon = calculateAgendaSuggestions("2026-12-05", appointments, blocks, false, now);
+  const withMoon = calculateAgendaSuggestions("2026-12-05", appointments, blocks, true, now);
+  assert.deepEqual(withoutMoon.sunray, ["10:45", "14:15", "15:30", "16:45", "18:00"]);
+  assert.deepEqual(withoutMoon.fiorini, ["09:00", "10:15", "14:15", "15:30", "16:45", "18:00"]);
+  assert.deepEqual(withMoon.sunray, ["14:15", "15:45", "17:15"]);
+  const unidentified = calculateAgendaSuggestions("2026-12-05", [appointment("2026-12-05", "09:00", 60, "Outro")], [], false, now);
+  assert.equal(unidentified.unidentified, true);
+  assert.equal(unidentified.sunray[0], "10:00");
+  assert.equal(unidentified.fiorini[0], "10:00");
+});
+
+test("sugestões respeitam bloqueio integral, dia anterior e horário atual", () => {
+  const allDay = [{ start: "2026-12-05T00:00", end: "2026-12-06T00:00" }];
+  assert.deepEqual(calculateAgendaSuggestions("2026-12-05", [], allDay, false, now).sunray, []);
+  const overnight = [appointment("2026-12-04", "23:00", 660, "Fiorini")];
+  assert.equal(calculateAgendaSuggestions("2026-12-05", overnight, [], false, now).fiorini[0], "10:00");
+  const current = new Date("2026-12-05T14:10:00Z");
+  assert.equal(calculateAgendaSuggestions("2026-12-05", [], [], false, current).sunray[0], "13:00");
+  assert.deepEqual(calculateAgendaSuggestions("2026-12-04", [], [], false, current).sunray, []);
+});
+
+test("sugestões podem terminar às 12h e se adaptam a bloqueio além do almoço", () => {
+  const appointments = [appointment("2026-12-05", "09:00", 105, "Sunray")];
+  const blocks = [{ start: "2026-12-05T12:30", end: "2026-12-05T13:30" }];
+  const withoutMoon = calculateAgendaSuggestions("2026-12-05", appointments, blocks, false, now);
+  assert.deepEqual(withoutMoon.sunray, ["10:45", "13:30", "14:45", "16:00", "17:15"]);
+  assert.deepEqual(withoutMoon.fiorini, ["09:00", "10:15", "13:30", "14:45", "16:00", "17:15"]);
 });
 
 test("consulta apenas a agenda e os bloqueios e valida as respostas", async (t) => {
