@@ -6,10 +6,14 @@ import ts from "typescript";
 
 const require = createRequire(import.meta.url);
 let database;
+const packageSource = readFileSync(new URL("../src/app/portal-agendamentos/portal-package-session.ts", import.meta.url), "utf8");
+const packageCode = ts.transpileModule(packageSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+const packageModule = { exports: {} };
+new Function("require", "module", "exports", packageCode)(require, packageModule, packageModule.exports);
 const source = readFileSync(new URL("../src/app/api/portal-agendamentos/route.ts", import.meta.url), "utf8");
 const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const loadedModule = { exports: {} };
-new Function("require", "module", "exports", code)((name) => name === "@/lib/database" ? { getDatabaseClient: () => database } : require(name), loadedModule, loadedModule.exports);
+new Function("require", "module", "exports", code)((name) => name === "@/lib/database" ? { getDatabaseClient: () => database } : name === "@/app/portal-agendamentos/portal-package-session" ? packageModule.exports : require(name), loadedModule, loadedModule.exports);
 const { POST, PUT, GET } = loadedModule.exports;
 const primaryId = "11111111-1111-4111-8111-111111111111";
 const companionId = "22222222-2222-4222-8222-222222222222";
@@ -24,7 +28,7 @@ function request(method, value) {
   return new Request("http://localhost/api/portal-agendamentos", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
 }
 
-function mockDatabase({ clients = {}, previous = null, blocks = [], sourceAppointment = null } = {}) {
+function mockDatabase({ clients = {}, previous = null, blocks = [], sourceAppointment = null, catalog = null, sessions = [] } = {}) {
   const calls = [];
   const tx = (strings, ...values) => {
     if (Array.isArray(strings) && !("raw" in strings)) return strings;
@@ -33,6 +37,8 @@ function mockDatabase({ clients = {}, previous = null, blocks = [], sourceAppoin
     if (query.startsWith("select services, client_id")) return Promise.resolve(previous ? [previous] : []);
     if (query.startsWith("select customer_name, customer_phone, companion_client_id")) return Promise.resolve(sourceAppointment ? [sourceAppointment] : []);
     if (query.startsWith("select id, name from public.portal_services")) return Promise.resolve([{ id: "service", name: "Serviço" }]);
+    if (query.startsWith("select name, items from public.portal_packages")) return Promise.resolve(catalog ? [catalog] : []);
+    if (query.startsWith("select package_session from public.portal_appointments")) return Promise.resolve(sessions.map((item) => ({ package_session: item })));
     if (query.startsWith("select id, name, phone from public.portal_clients")) return Promise.resolve(clients[values[0]] ? [clients[values[0]]] : []);
     if (query.startsWith("select id, name from public.portal_clients")) return Promise.resolve(clients[values[0]] ? [clients[values[0]]] : []);
     if (query.startsWith("select id, to_char(starts_at")) return Promise.resolve(blocks);
@@ -279,7 +285,7 @@ test("salva o sinal opcional nos limites e rejeita valores fora da faixa ou do i
     database = mockDatabase();
     assert.equal((await POST(request("POST", { ...body, depositCents }))).status, 201);
     const appointment = database.calls.find(({ query }) => query.startsWith("insert into public.portal_appointments"));
-    assert.equal(appointment.values.at(-1), depositCents);
+    assert.equal(appointment.values.at(-2), depositCents);
   }
   for (const depositCents of [0, 999, 1500, 10001, 11000, "1000"]) {
     database = mockDatabase();
@@ -295,7 +301,7 @@ test("edição preserva, altera ou remove o sinal conforme os dados enviados", a
     assert.equal((await PUT(request("PUT", { ...body, ...extra, id: appointmentId }))).status, 200);
     const update = database.calls.find(({ query }) => query.startsWith("update public.portal_appointments"));
     assert.match(update.query, /deposit_cents=\?/);
-    assert.equal(update.values.at(-4), expected);
+    assert.equal(update.values.at(-5), expected);
   }
 });
 
@@ -336,6 +342,80 @@ test("vincula também a cliente principal ao adicionar amiga a agendamento antig
   const clients = database.calls.filter(({ query }) => query.startsWith("insert into public.portal_clients"));
   const update = database.calls.find(({ query }) => query.startsWith("update public.portal_appointments"));
   assert.equal(clients.length, 2);
-  assert.equal(update.values.at(-3), clients[0].values[0]);
-  assert.equal(update.values.at(-2), clients[1].values[0]);
+  assert.equal(update.values.at(-4), clients[0].values[0]);
+  assert.equal(update.values.at(-3), clients[1].values[0]);
+});
+
+test("registra sessão do pacote e confirma uma sessão fora da sequência", async () => {
+  const packageId = "44444444-4444-4444-8444-444444444444";
+  const enrollmentId = "55555555-5555-4555-8555-555555555555";
+  const items = [{ id: "service", name: "Serviço", sessions: 3 }];
+  const first = { enrollmentId, packageId, packageName: "Pacote", items, serviceId: "service", number: 1 };
+  const client = { id: primaryId, name: "Ana", phone: body.phone };
+  const input = { ...body, companion: null, selectedClientId: primaryId, packageSession: { enrollmentId, packageId, serviceId: "service", number: 2 } };
+  database = mockDatabase({ clients: { [primaryId]: client }, sessions: [first] });
+  let response = await POST(request("POST", input));
+  assert.equal(response.status, 201);
+  const saved = database.calls.find(({ query }) => query.startsWith("insert into public.portal_appointments")).values.at(-1);
+  assert.deepEqual(saved, { ...first, number: 2 });
+
+  database = mockDatabase({ clients: { [primaryId]: client }, sessions: [first] });
+  response = await POST(request("POST", { ...input, packageSession: { ...input.packageSession, number: 3 } }));
+  assert.equal(response.status, 409);
+  assert.deepEqual((await response.json()).packageConfirmation, { suggested: 2, number: 3, total: 3 });
+  assert.equal(database.calls.some(({ query }) => /^(insert|update|delete)/.test(query)), false);
+
+  database = mockDatabase({ clients: { [primaryId]: client }, sessions: [first] });
+  response = await POST(request("POST", { ...input, packageSession: { ...input.packageSession, number: 3 }, confirmedPackage: { suggested: 2, number: 3 } }));
+  assert.equal(response.status, 201);
+});
+
+test("inicia um pacote do catálogo e impede vínculo a pacote de outra cliente", async () => {
+  const packageId = "44444444-4444-4444-8444-444444444444";
+  const enrollmentId = "55555555-5555-4555-8555-555555555555";
+  const items = [{ id: "service", name: "Serviço", sessions: 5 }];
+  const session = { enrollmentId: null, packageId, serviceId: "service", number: 1 };
+  database = mockDatabase({ catalog: { name: "Cinco", items } });
+  let response = await POST(request("POST", { ...body, companion: null, packageSession: session }));
+  assert.equal(response.status, 201);
+  assert.equal(database.calls.find(({ query }) => query.startsWith("insert into public.portal_appointments")).values.at(-1).packageName, "Cinco");
+
+  const client = { id: primaryId, name: "Ana", phone: body.phone };
+  database = mockDatabase({ clients: { [primaryId]: client } });
+  response = await POST(request("POST", { ...body, companion: null, selectedClientId: primaryId, packageSession: { ...session, enrollmentId } }));
+  assert.equal(response.status, 409);
+  assert.equal(database.calls.some(({ query }) => /^(insert|update|delete)/.test(query)), false);
+});
+
+test("mantém a sessão na edição e rejeita serviço retirado do agendamento", async () => {
+  const packageId = "44444444-4444-4444-8444-444444444444";
+  const enrollmentId = "55555555-5555-4555-8555-555555555555";
+  const session = { enrollmentId, packageId, packageName: "Pacote", items: [{ id: "service", name: "Serviço", sessions: 3 }], serviceId: "service", number: 2 };
+  const previous = { services: [{ id: "service", name: "Serviço" }], client_id: primaryId, companion_client_id: null, package_session: session };
+  database = mockDatabase({ previous });
+  let response = await PUT(request("PUT", { ...body, companion: null, id: appointmentId, packageSession: { enrollmentId, packageId, serviceId: "service", number: 2 } }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(database.calls.find(({ query }) => query.startsWith("update public.portal_appointments")).values.at(-2), session);
+
+  database = mockDatabase({ previous });
+  response = await PUT(request("PUT", { ...body, companion: null, id: appointmentId, serviceIds: ["outro"] }));
+  assert.equal(response.status, 400);
+});
+
+test("controla sessões separadamente por serviço e reutiliza sessões liberadas", () => {
+  const { nextPackageSession, groupPackageSessions } = packageModule.exports;
+  const common = {
+    enrollmentId: "p1", packageId: "catalogo", packageName: "Pacote",
+    items: [{ id: "sun", name: "Sunray", sessions: 3 }, { id: "fio", name: "Fiorini", sessions: 5 }],
+  };
+  const sessions = [
+    { ...common, serviceId: "sun", number: 1 },
+    { ...common, serviceId: "sun", number: 3 },
+    { ...common, serviceId: "fio", number: 1 },
+  ];
+  const [group] = groupPackageSessions(sessions);
+  assert.equal(nextPackageSession(3, group.used.filter((item) => item.serviceId === "sun").map((item) => item.number)), 2);
+  assert.equal(nextPackageSession(5, group.used.filter((item) => item.serviceId === "fio").map((item) => item.number)), 2);
+  assert.equal(nextPackageSession(3, [1, 2, 3]), null);
+  assert.throws(() => groupPackageSessions([sessions[0], { ...sessions[1], packageName: "Alterado" }]), /inconsistentes/);
 });

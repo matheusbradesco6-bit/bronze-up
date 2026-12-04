@@ -23,6 +23,7 @@ export type ClientAppointment = {
   otherParticipant: string | null;
   services: { id: string; name: string }[];
   notes: string;
+  packageSession?: import("./portal-package-session").PackageSession | null;
 };
 
 export function matchesClientSearch(client: PortalClient, query: string) {
@@ -70,7 +71,7 @@ export function simulatedClientProfiles(appointments: import("./portal-appointme
           durationMinutes: appointment.durationMinutes, moonBath: appointment.moonBath,
           depositCents: appointment.depositCents,
           otherParticipant: index === 0 ? appointment.companion?.name ?? null : appointment.customerName,
-          services: appointment.services, notes: appointment.notes,
+          services: appointment.services, notes: appointment.notes, packageSession: index === 0 ? appointment.packageSession : null,
         });
       }
       profiles.set(id, profile);

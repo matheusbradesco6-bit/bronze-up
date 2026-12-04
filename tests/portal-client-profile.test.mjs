@@ -5,12 +5,16 @@ import test from "node:test";
 import ts from "typescript";
 
 const require = createRequire(import.meta.url);
+const packageSource = readFileSync(new URL("../src/app/portal-agendamentos/portal-package-session.ts", import.meta.url), "utf8");
+const packageCode = ts.transpileModule(packageSource, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+const packageModule = { exports: {} };
+new Function("require", "module", "exports", packageCode)(require, packageModule, packageModule.exports);
 const source = readFileSync(new URL("../src/app/api/portal-clientes/ficha/route.ts", import.meta.url), "utf8");
 const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
 const loadedModule = { exports: {} };
 let database;
 new Function("require", "module", "exports", code)(
-  (name) => name === "@/lib/database" ? { getDatabaseClient: () => database } : require(name),
+  (name) => name === "@/lib/database" ? { getDatabaseClient: () => database } : name === "@/app/portal-agendamentos/portal-package-session" ? packageModule.exports : require(name),
   loadedModule, loadedModule.exports,
 );
 const { GET } = loadedModule.exports;

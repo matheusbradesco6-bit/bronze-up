@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getDatabaseClient } from "@/lib/database";
 import type { PortalAppointment } from "@/app/portal-agendamentos/portal-appointment";
+import { nextPackageSession, validPackageSession, type PackageSession } from "@/app/portal-agendamentos/portal-package-session";
+import type { PackageItem } from "@/app/portal-agendamentos/portal-package";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,6 +19,7 @@ type Row = {
   deposit_cents: number | null;
   services: { id: string; name: string }[];
   notes?: string;
+  package_session?: PackageSession | null;
 };
 
 type BlockConflict = {
@@ -27,6 +30,16 @@ type BlockConflict = {
   reason: string;
   seriesId: string | null;
 };
+
+type PackageRequest = { packageId: string; enrollmentId: string | null; serviceId: string; number: number };
+
+function isPackageRequest(value: unknown): value is PackageRequest {
+  return typeof value === "object" && value !== null
+    && "packageId" in value && typeof value.packageId === "string" && validId(value.packageId)
+    && "enrollmentId" in value && (value.enrollmentId === null || (typeof value.enrollmentId === "string" && validId(value.enrollmentId)))
+    && "serviceId" in value && typeof value.serviceId === "string"
+    && "number" in value && typeof value.number === "number" && Number.isInteger(value.number) && value.number >= 1 && value.number <= 1000;
+}
 
 function isBlockConflict(value: unknown): value is BlockConflict {
   if (typeof value !== "object" || value === null) return false;
@@ -39,7 +52,8 @@ function isBlockConflict(value: unknown): value is BlockConflict {
 }
 
 function mapRow(row: Row): PortalAppointment {
-  return { id: row.id, customerName: row.customer_name, companionName: row.companion_name ?? null, date: row.appointment_date, time: row.appointment_time.slice(0, 5), durationMinutes: row.duration_minutes, moonBath: row.moon_bath, depositCents: row.deposit_cents ?? null, services: row.services, notes: row.notes ?? "" };
+  if (row.package_session != null && !validPackageSession(row.package_session)) throw new Error("Sessão de pacote inválida.");
+  return { id: row.id, customerName: row.customer_name, companionName: row.companion_name ?? null, date: row.appointment_date, time: row.appointment_time.slice(0, 5), durationMinutes: row.duration_minutes, moonBath: row.moon_bath, depositCents: row.deposit_cents ?? null, services: row.services, notes: row.notes ?? "", packageSession: row.package_session ?? null };
 }
 
 const validId = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
@@ -59,16 +73,16 @@ export async function GET(request: Request) {
     const id = new URL(request.url).searchParams.get("id");
     if (id !== null) {
       if (!validId(id)) return NextResponse.json({ error: "Agendamento inválido." }, { status: 400 });
-      const [row] = await sql<(Row & { customer_phone: string; customer_email: string; customer_birth_date: string | null; skin_type: string | null; notes: string; companion_phone: string | null; companion_email: string | null; companion_birth_date: string | null; deposit_cents: number | null })[]>`
-        select a.id, coalesce(c.name, a.customer_name) as customer_name, companion.name as companion_name, companion.phone as companion_phone, companion.email as companion_email, companion.birth_date::text as companion_birth_date, a.appointment_date::text, a.appointment_time::text, a.duration_minutes, a.moon_bath, a.deposit_cents, a.services,
+      const [row] = await sql<(Row & { client_id: string | null; customer_phone: string; customer_email: string; customer_birth_date: string | null; skin_type: string | null; notes: string; companion_phone: string | null; companion_email: string | null; companion_birth_date: string | null; deposit_cents: number | null })[]>`
+        select a.id, a.client_id, coalesce(c.name, a.customer_name) as customer_name, companion.name as companion_name, companion.phone as companion_phone, companion.email as companion_email, companion.birth_date::text as companion_birth_date, a.appointment_date::text, a.appointment_time::text, a.duration_minutes, a.moon_bath, a.deposit_cents, a.services, a.package_session,
           coalesce(c.phone, a.customer_phone) as customer_phone, coalesce(c.email, a.customer_email) as customer_email,
           (case when c.id is not null then c.birth_date else a.customer_birth_date end)::text as customer_birth_date, c.skin_type, a.notes
         from public.portal_appointments a left join public.portal_clients c on c.id = a.client_id
         left join public.portal_clients companion on companion.id = a.companion_client_id where a.id = ${id}`;
       if (!row) return NextResponse.json({ error: "Agendamento não encontrado." }, { status: 404 });
-      return NextResponse.json({ appointment: { ...mapRow(row), phone: row.customer_phone, email: row.customer_email, birthDate: row.customer_birth_date, skinType: row.skin_type ?? null, notes: row.notes, depositCents: row.deposit_cents, companion: row.companion_name !== null && row.companion_name !== undefined ? { name: row.companion_name, phone: row.companion_phone, email: row.companion_email, birthDate: row.companion_birth_date } : null } }, { headers: { "Cache-Control": "no-store" } });
+      return NextResponse.json({ appointment: { ...mapRow(row), clientId: row.client_id, phone: row.customer_phone, email: row.customer_email, birthDate: row.customer_birth_date, skinType: row.skin_type ?? null, notes: row.notes, depositCents: row.deposit_cents, companion: row.companion_name !== null && row.companion_name !== undefined ? { name: row.companion_name, phone: row.companion_phone, email: row.companion_email, birthDate: row.companion_birth_date } : null } }, { headers: { "Cache-Control": "no-store" } });
     }
-    const rows = await sql<Row[]>`select a.id, a.customer_name, companion.name as companion_name, a.appointment_date::text, a.appointment_time::text, a.duration_minutes, a.moon_bath, a.deposit_cents, a.services, a.notes from public.portal_appointments a left join public.portal_clients companion on companion.id = a.companion_client_id order by a.appointment_date, a.appointment_time, a.id`;
+    const rows = await sql<Row[]>`select a.id, a.customer_name, companion.name as companion_name, a.appointment_date::text, a.appointment_time::text, a.duration_minutes, a.moon_bath, a.deposit_cents, a.services, a.notes, a.package_session from public.portal_appointments a left join public.portal_clients companion on companion.id = a.companion_client_id order by a.appointment_date, a.appointment_time, a.id`;
     return NextResponse.json({ appointments: rows.map(mapRow) }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Falha ao carregar agendamentos do portal:", error);
@@ -123,6 +137,11 @@ async function save(request: Request, editing: boolean) {
     }
   }
   const companion = "companion" in body ? body.companion : null;
+  const packageInput = "packageSession" in body ? body.packageSession : undefined;
+  if (packageInput !== undefined && packageInput !== null && (!isPackageRequest(packageInput) || !body.serviceIds.includes(packageInput.serviceId))) {
+    return NextResponse.json({ error: "Selecione pacote, serviço e sessão válidos." }, { status: 400 });
+  }
+  const packageRequest = packageInput;
   const depositCents = "depositCents" in body ? body.depositCents : null;
   if (depositCents !== null && (typeof depositCents !== "number" || !Number.isInteger(depositCents) || depositCents < 1000 || depositCents > 10000 || depositCents % 1000 !== 0)) {
     return NextResponse.json({ error: "Selecione um valor de sinal entre R$ 10 e R$ 100, em intervalos de R$ 10." }, { status: 400 });
@@ -165,7 +184,7 @@ async function save(request: Request, editing: boolean) {
     if (primaryKey && primaryKey === companionKey) return NextResponse.json({ error: "Informe telefones diferentes para as duas clientes." }, { status: 400 });
     const result = await sql.begin("isolation level read committed", async (tx) => {
       await tx`select pg_advisory_xact_lock(74328910)`;
-      const [previous] = editing ? await tx<{ services: { id: string; name: string }[]; client_id: string | null; companion_client_id: string | null; deposit_cents: number | null }[]>`select services, client_id, companion_client_id, deposit_cents from public.portal_appointments where id=${id} for update` : [];
+      const [previous] = editing ? await tx<{ services: { id: string; name: string }[]; client_id: string | null; companion_client_id: string | null; deposit_cents: number | null; package_session: PackageSession | null }[]>`select services, client_id, companion_client_id, deposit_cents, package_session from public.portal_appointments where id=${id} for update` : [];
       if (editing && !previous) return { kind: "missing" as const };
       const available = await tx<{ id: string; name: string }[]>`select id, name from public.portal_services where id in ${tx(serviceIds)}`;
       const historical = [...(previous?.services ?? [])];
@@ -177,7 +196,7 @@ async function save(request: Request, editing: boolean) {
         services.push(service);
       }
       const serviceData = tx.json(services);
-      const resolvePrimary = !editing || ((!!companionData || !!skinType) && !previous?.client_id);
+      const resolvePrimary = !editing || ((!!companionData || !!skinType || !!packageRequest) && !previous?.client_id);
       const selectedClientId = "selectedClientId" in body && typeof body.selectedClientId === "string" ? body.selectedClientId : null;
       const sourceAppointmentId = "sourceAppointmentId" in body && typeof body.sourceAppointmentId === "string" ? body.sourceAppointmentId : null;
       const [sourceAppointment] = sourceAppointmentId
@@ -213,6 +232,48 @@ async function save(request: Request, editing: boolean) {
       const companionId = companionData ? previous?.companion_client_id ?? existingCompanion?.id ?? randomUUID() : null;
       if (primaryId && companionId === primaryId) return { kind: "same_client" as const };
       if (sourceAppointment && sourceAppointment.companion_client_id === primaryId) return { kind: "selected_client_changed" as const };
+
+      let session = packageRequest === undefined ? previous?.package_session ?? null : null;
+      if (session && !serviceIds.includes(session.serviceId)) return { kind: "package_invalid" as const };
+      if (packageRequest) {
+        if (!primaryId) return { kind: "package_invalid" as const };
+        if (!editing && existingPrimary && !selectedClientId && !sourceAppointmentId) return { kind: "package_select_client" as const };
+        let packageName: string;
+        let items: PackageItem[];
+        let enrollmentId: string;
+        let used: number[] = [];
+        if (packageRequest.enrollmentId) {
+          const rows = await tx<{ package_session: unknown }[]>`select package_session from public.portal_appointments where client_id=${primaryId} and package_session->>'enrollmentId'=${packageRequest.enrollmentId} and id<>${id} for update`;
+          const sessions = rows.map((row) => {
+            if (!validPackageSession(row.package_session)) throw new Error("Sessão de pacote inválida.");
+            return row.package_session;
+          });
+          const original = previous?.package_session?.enrollmentId === packageRequest.enrollmentId ? previous.package_session : null;
+          const reference = sessions[0] ?? original;
+          if (!reference || !validPackageSession(reference) || reference.packageId !== packageRequest.packageId
+            || sessions.some((item) => item.packageId !== reference.packageId || item.packageName !== reference.packageName || JSON.stringify(item.items) !== JSON.stringify(reference.items))) return { kind: "package_invalid" as const };
+          packageName = reference.packageName;
+          items = reference.items;
+          enrollmentId = reference.enrollmentId;
+          used = sessions.filter((item) => item.serviceId === packageRequest.serviceId).map((item) => item.number);
+        } else {
+          const [catalog] = await tx<{ name: string; items: PackageItem[] }[]>`select name, items from public.portal_packages where id=${packageRequest.packageId}`;
+          if (!catalog) return { kind: "package_invalid" as const };
+          packageName = catalog.name;
+          items = catalog.items;
+          enrollmentId = randomUUID();
+        }
+        session = { enrollmentId, packageId: packageRequest.packageId, packageName, items, serviceId: packageRequest.serviceId, number: packageRequest.number };
+        if (!validPackageSession(session)) return { kind: "package_invalid" as const };
+        const total = items.find((item) => item.id === packageRequest.serviceId)?.sessions;
+        if (!total) return { kind: "package_invalid" as const };
+        const suggested = nextPackageSession(total, used);
+        const unchanged = previous?.package_session?.enrollmentId === enrollmentId && previous.package_session.serviceId === packageRequest.serviceId && previous.package_session.number === packageRequest.number;
+        const confirmed = "confirmedPackage" in body && typeof body.confirmedPackage === "object" && body.confirmedPackage !== null
+          && "suggested" in body.confirmedPackage && body.confirmedPackage.suggested === suggested
+          && "number" in body.confirmedPackage && body.confirmedPackage.number === packageRequest.number;
+        if (!unchanged && suggested !== packageRequest.number && !confirmed) return { kind: "package_confirmation" as const, suggested, number: packageRequest.number, total };
+      }
 
       const conflicts = await tx<BlockConflict[]>`
         select id, to_char(starts_at, 'YYYY-MM-DD"T"HH24:MI:SS.US') as start,
@@ -270,14 +331,14 @@ async function save(request: Request, editing: boolean) {
         }
       }
       if (editing) {
-        const updated = await tx<{ client_id: string | null }[]>`update public.portal_appointments set customer_name=${customerName}, customer_phone=${phone}, customer_email=${email}, customer_birth_date=${birthDate}, notes=${notes}, appointment_date=${date}, appointment_time=${time}, duration_minutes=${duration}, moon_bath=${moonBath}, services=${serviceData}, deposit_cents=${"depositCents" in body ? depositCents : previous?.deposit_cents ?? null}, client_id=${primaryId}, companion_client_id=${companionId} where id=${id} returning client_id`;
+        const updated = await tx<{ client_id: string | null }[]>`update public.portal_appointments set customer_name=${customerName}, customer_phone=${phone}, customer_email=${email}, customer_birth_date=${birthDate}, notes=${notes}, appointment_date=${date}, appointment_time=${time}, duration_minutes=${duration}, moon_bath=${moonBath}, services=${serviceData}, deposit_cents=${"depositCents" in body ? depositCents : previous?.deposit_cents ?? null}, client_id=${primaryId}, companion_client_id=${companionId}, package_session=${session ? tx.json(session) : null} where id=${id} returning client_id`;
         if (!updated.length) throw new Error("Agendamento bloqueado para edição não foi atualizado.");
         if (previous?.client_id) {
           await tx`update public.portal_clients set name=${customerName}, phone=${phone}, email=${email}, birth_date=${birthDate} where id=${previous.client_id}`;
         }
       } else {
-        await tx`insert into public.portal_appointments (id, client_id, companion_client_id, customer_name, customer_phone, customer_email, customer_birth_date, notes, appointment_date, appointment_time, duration_minutes, moon_bath, services, deposit_cents)
-          values (${id}, ${primaryId}, ${companionId}, ${customerName}, ${phone}, ${email}, ${birthDate}, ${notes}, ${date}, ${time}, ${duration}, ${moonBath}, ${serviceData}, ${depositCents})`;
+        await tx`insert into public.portal_appointments (id, client_id, companion_client_id, customer_name, customer_phone, customer_email, customer_birth_date, notes, appointment_date, appointment_time, duration_minutes, moon_bath, services, deposit_cents, package_session)
+          values (${id}, ${primaryId}, ${companionId}, ${customerName}, ${phone}, ${email}, ${birthDate}, ${notes}, ${date}, ${time}, ${duration}, ${moonBath}, ${serviceData}, ${depositCents}, ${session ? tx.json(session) : null})`;
       }
       return { kind: "saved" as const, blocksAdjusted: conflicts.length > 0 };
     });
@@ -287,6 +348,9 @@ async function save(request: Request, editing: boolean) {
     if (result.kind === "confirmation") return NextResponse.json({ error: "Este telefone pertence a uma cliente com outro nome. Confirme se é a mesma pessoa.", client: result.client, participant: result.participant }, { status: 409 });
     if (result.kind === "companion_phone_conflict") return NextResponse.json({ error: "O telefone da amiga já pertence a outra cliente. Revise o cadastro antes de salvar." }, { status: 409 });
     if (result.kind === "same_client") return NextResponse.json({ error: "Selecione duas clientes diferentes." }, { status: 400 });
+    if (result.kind === "package_invalid") return NextResponse.json({ error: "Pacote ou sessão não encontrado. Confira os dados e tente novamente." }, { status: 409 });
+    if (result.kind === "package_select_client") return NextResponse.json({ error: "Selecione a cliente cadastrada pelo nome para consultar os pacotes dela." }, { status: 409 });
+    if (result.kind === "package_confirmation") return NextResponse.json({ error: "Confirme a sessão escolhida.", packageConfirmation: { suggested: result.suggested, number: result.number, total: result.total } }, { status: 409 });
     if (result.kind === "all_day_block") return NextResponse.json({ error: "Este horário conflita com uma folga ou bloqueio de dia inteiro. Ajuste esse bloqueio manualmente." }, { status: 409 });
     if (result.kind === "too_many_blocks") return NextResponse.json({ error: "Há muitos bloqueios neste período. Ajuste-os manualmente antes de agendar." }, { status: 409 });
     if (result.kind === "block_confirmation") return NextResponse.json({ error: "O agendamento avança sobre um bloqueio.", blocks: result.blocks }, { status: 409 });

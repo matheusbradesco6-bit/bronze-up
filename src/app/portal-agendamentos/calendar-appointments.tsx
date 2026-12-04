@@ -4,6 +4,7 @@ import { appointmentCustomerNames, appointmentDepositText, appointmentMachines, 
 import { calendarEndMinutes, calendarStartMinutes } from "./calendar-hours";
 import CancelAppointmentButton from "./cancel-appointment-button";
 import EditAppointmentButton from "./edit-appointment-button";
+import { packageSessionText } from "./portal-package-session";
 
 export default function CalendarAppointments({ date, appointments, machine, canceling, onCancel, onEdit }: { date: Date; appointments: PortalAppointment[]; machine: Machine; canceling: boolean; onCancel: (appointment: PortalAppointment) => void; onEdit: (appointment: PortalAppointment) => void }) {
   const dayStart = Date.parse(`${localDateString(date)}T00:00:00Z`);
@@ -38,7 +39,7 @@ export default function CalendarAppointments({ date, appointments, machine, canc
           key={appointment.id}
           className={`pointer-events-auto absolute overflow-hidden rounded-md border px-1 text-[10px] leading-tight shadow-sm sm:px-2 ${colorClass}`}
           style={{ top: `calc(${(start - calendarStartMinutes) / 15} * var(--quarter-height))`, height: `calc(${(end - start) / 15} * var(--quarter-height))`, left: `${column * 100 / group.ends.length}%`, width: `${100 / group.ends.length}%` }}
-          title={`${appointment.time} – ${endTime(appointment.time, appointment.durationMinutes)} · ${appointmentCustomerNames(appointment)} · ${appointment.services.map((service) => service.name).join(", ")} · Banho de lua: ${appointment.moonBath === null ? "Não informado" : appointment.moonBath ? "Sim" : "Não"}${appointment.depositCents != null ? ` · ${appointmentDepositText(appointment.depositCents)}` : ""}${appointment.notes ? ` · Observações: ${appointment.notes}` : ""}`}
+          title={`${appointment.time} – ${endTime(appointment.time, appointment.durationMinutes)} · ${appointmentCustomerNames(appointment)} · ${appointment.services.map((service) => service.name).join(", ")} · Banho de lua: ${appointment.moonBath === null ? "Não informado" : appointment.moonBath ? "Sim" : "Não"}${appointment.packageSession ? ` · ${packageSessionText(appointment.packageSession)}` : ""}${appointment.depositCents != null ? ` · ${appointmentDepositText(appointment.depositCents)}` : ""}${appointment.notes ? ` · Observações: ${appointment.notes}` : ""}`}
         >
           <div className="relative">
             <EditAppointmentButton appointment={appointment} disabled={canceling} onEdit={onEdit} />
@@ -47,6 +48,7 @@ export default function CalendarAppointments({ date, appointments, machine, canc
             <p className="truncate font-bold">{appointmentCustomerNames(appointment)}</p>
             <p className="truncate">{appointment.services.map((service) => service.name).join(", ")}</p>
             <p className="truncate">Banho de lua: {appointment.moonBath === null ? "Não informado" : appointment.moonBath ? "Sim" : "Não"}</p>
+            {appointment.packageSession && <p className="truncate font-semibold">{packageSessionText(appointment.packageSession)}</p>}
             {appointment.depositCents != null && <p className="truncate font-semibold">{appointmentDepositText(appointment.depositCents)}</p>}
             {appointment.notes && <p className="line-clamp-2 break-words text-[9px] italic opacity-90">Obs.: {appointment.notes}</p>}
           </div>

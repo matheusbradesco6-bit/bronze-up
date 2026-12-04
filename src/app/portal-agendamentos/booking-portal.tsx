@@ -137,7 +137,7 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
       const phone = detail.phone.replace(/\D/g, "");
       const clientId = detail.simulatedClientId ?? (phone ? `telefone-${phone}` : `${detail.id}-0`);
       const profile = demoProfiles.find((entry) => entry.client.id === clientId);
-      setAppointment({ date: new Date(year, month - 1, day), time: detail.time, editing: { ...detail, skinType: profile?.client.skinType ?? null } });
+      setAppointment({ date: new Date(year, month - 1, day), time: detail.time, editing: { ...detail, clientId, skinType: profile?.client.skinType ?? null } });
       return;
     }
     if (editLoadingRef.current) return;
@@ -351,7 +351,9 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
         <div className="ml-auto flex items-center gap-1 text-[#6b6b6b] sm:gap-3">
           {logoutError && <span role="alert" className="text-xs text-red-700">{logoutError}</span>}
           {!demoMode && <button type="button" onClick={() => void logout()} className="rounded-md border border-[#dedede] px-3 py-2 text-xs hover:bg-[#f7f7f7]">Sair</button>}
-          <div className="ml-1 hidden size-8 place-items-center rounded-full bg-[#f0e2c6] text-xs font-bold text-[#7b571b] sm:grid">B</div>
+          <div className="ml-1 hidden size-10 shrink-0 overflow-hidden rounded-full border-2 border-[#c69a3c] bg-white sm:block">
+            <Image src="/images/bronze-up/logo-circular-original.png" alt="" width={40} height={40} className="size-full object-cover" />
+          </div>
         </div>
       </header>
 
@@ -486,7 +488,7 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
         </aside>
 
         {section === "availability" ? (
-          selectedDate ? <AvailableTimesPanel date={selectedDate} moonBath={availabilityMoonBath} demoMode={demoMode} onDateChange={setSelectedDate} /> : <p role="status" className="p-6 text-sm">Carregando data...</p>
+          selectedDate ? <AvailableTimesPanel date={selectedDate} moonBath={availabilityMoonBath} demoMode={demoMode} demoAppointments={demoMode ? appointments : undefined} demoBlocks={demoMode ? blocks : undefined} onDateChange={setSelectedDate} /> : <p role="status" className="p-6 text-sm">Carregando data...</p>
         ) : demoMode && section !== "calendar" && section !== "stock" && section !== "clients" ? (
           <section className="min-w-0 flex-1 p-6" role="status">Esta seção ainda não está disponível na prévia local.</section>
         ) : section === "stock" ? <StockPreview demoMode={demoMode} /> : section === "services" ? <ServiceList /> : section === "packages" ? <PackageList /> : section === "absent" ? <AbsentClients onViewClient={(code) => { setClientCode(code); setSection("clients"); }} /> : section === "loyalty" ? <LoyaltyList onViewClient={(code) => { setClientCode(code); setSection("clients"); }} /> : section === "birthdays" ? <BirthdayList key={clientsVersion} onViewClient={(code) => { setClientCode(code); setSection("clients"); }} /> : section === "clients" ? <ClientList key={clientsVersion} initialCode={clientCode} demoClients={demoMode ? demoProfiles.map((entry) => entry.client) : undefined} demoHistories={demoMode ? Object.fromEntries(demoProfiles.map((entry) => [entry.client.id, entry.appointments])) : undefined} /> : section === "list" ? <div className="min-w-0 flex-1">{editError && <p role="alert" className="px-4 pt-4 text-sm text-red-700">{editError}</p>}{loadingEdit && <p role="status" className="px-4 pt-4 text-sm">Carregando agendamento...</p>}<AppointmentList appointments={appointments} loading={loadingAppointments || loadingEdit} loadError={appointmentError} onRetry={() => void loadAppointments()} onEdit={(id) => void editAppointment(id)} /></div> : section === "blocks" ? <BlocksList blocks={blocks} loading={loadingBlocks} loadError={blocksError} onRetry={() => void loadBlocks()} onCreate={() => setBlockDate(selectedDate ?? new Date())} /> : (

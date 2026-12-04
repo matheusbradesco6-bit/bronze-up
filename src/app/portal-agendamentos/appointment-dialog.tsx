@@ -8,6 +8,8 @@ import type { PortalService } from "./portal-service";
 import { appointmentDepositText, type PortalAppointmentDetail } from "./portal-appointment";
 import ClientLookup from "./client-lookup";
 import type { ClientAppointment, PortalClient, SkinType } from "./portal-client";
+import type { PortalPackage } from "./portal-package";
+import { groupPackageSessions, nextPackageSession, validPackageSession, type PackageEnrollment, type PackageSession } from "./portal-package-session";
 
 type AppointmentDialogProps = {
   date: string;
@@ -84,7 +86,14 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
   const [appointmentDate, setAppointmentDate] = useState(date);
   const [depositExpanded, setDepositExpanded] = useState(false);
   const [depositChoice, setDepositChoice] = useState(() => editing?.depositCents != null ? String(editing.depositCents) : "");
-  const [packageChoice, setPackageChoice] = useState<"no" | "yes">("no");
+  const [packageChoice, setPackageChoice] = useState<"no" | "yes">(editing?.packageSession ? "yes" : "no");
+  const [packages, setPackages] = useState<PortalPackage[]>([]);
+  const [enrollments, setEnrollments] = useState<PackageEnrollment[]>([]);
+  const [packageLoading, setPackageLoading] = useState(false);
+  const [packageError, setPackageError] = useState("");
+  const [packageOption, setPackageOption] = useState(editing?.packageSession ? `existing:${editing.packageSession.enrollmentId}` : "");
+  const [packageService, setPackageService] = useState(editing?.packageSession?.serviceId ?? "");
+  const [packageNumber, setPackageNumber] = useState(editing?.packageSession ? String(editing.packageSession.number) : "");
   const [durationChoice, setDurationChoice] = useState(() => editing ? (presetDurations.includes(editing.durationMinutes) ? String(editing.durationMinutes) : "manual") : "");
   const [manualDuration, setManualDuration] = useState(() => editing && !presetDurations.includes(editing.durationMinutes) ? String(editing.durationMinutes) : "");
   const [customerName, setCustomerName] = useState(editing?.customerName ?? "");
@@ -95,19 +104,100 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
   const [clientQuery, setClientQuery] = useState("");
   const [selectedClient, setSelectedClient] = useState<PortalClient | null>(null);
   const [selectionNotice, setSelectionNotice] = useState("");
+  const packageClientId = selectedClient && !selectedClient.legacyAppointmentId ? selectedClient.id : editing?.clientId ?? editing?.simulatedClientId;
+
+  useEffect(() => {
+    if (packageChoice !== "yes") return;
+    const controller = new AbortController();
+    setPackageLoading(true);
+    setPackageError("");
+    async function loadPackages() {
+      try {
+        let catalog: PortalPackage[];
+        let clientPackages: PackageEnrollment[];
+        if (demoMode) {
+          catalog = [
+            { id: "demo-3", name: "Pacote exemplo — 3 sessões", priceCents: 0, items: [{ id: "demo-sunray", name: "Sunray (exemplo)", sessions: 3 }, { id: "demo-fiorini", name: "Fiorini (exemplo)", sessions: 3 }] },
+            { id: "demo-5", name: "Pacote exemplo — 5 sessões", priceCents: 0, items: [{ id: "demo-sunray", name: "Sunray (exemplo)", sessions: 5 }, { id: "demo-fiorini", name: "Fiorini (exemplo)", sessions: 5 }] },
+          ];
+          const profile = demoProfiles?.find((entry) => entry.client.id === packageClientId);
+          const sessions = (profile?.appointments ?? []).map((item) => item.packageSession).filter((item): item is PackageSession => item != null);
+          clientPackages = groupPackageSessions(sessions);
+        } else {
+          const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
+          const [catalogResponse, clientResponse] = await Promise.all([
+            fetch("/api/portal-pacotes", { cache: "no-store", signal }),
+            packageClientId ? fetch(`/api/portal-clientes/pacotes?id=${encodeURIComponent(packageClientId)}`, { cache: "no-store", signal }) : Promise.resolve(null),
+          ]);
+          if (!catalogResponse.ok || (clientResponse && !clientResponse.ok)) throw new Error("Falha na consulta de pacotes.");
+          const catalogData = await catalogResponse.json();
+          const clientData = clientResponse ? await clientResponse.json() : { enrollments: [] };
+          if (!Array.isArray(catalogData.packages) || !Array.isArray(clientData.enrollments)) throw new Error("Resposta inválida de pacotes.");
+          catalog = catalogData.packages;
+          clientPackages = clientData.enrollments;
+        }
+        if (!catalog.every((item) => item && typeof item.id === "string" && Array.isArray(item.items) && item.items.length > 0
+          && validPackageSession({ enrollmentId: "novo", packageId: item.id, packageName: item.name, items: item.items, serviceId: item.items[0]?.id, number: 1 }))
+          || !clientPackages.every((entry) => entry && Array.isArray(entry.items) && entry.items.length > 0
+            && Array.isArray(entry.used) && entry.used.every((item) => typeof item.serviceId === "string" && Number.isInteger(item.number))
+            && validPackageSession({ ...entry, serviceId: entry.items[0]?.id, number: 1 }))) throw new Error("Dados de pacotes inválidos.");
+        if (!controller.signal.aborted) { setPackages(catalog); setEnrollments(clientPackages); }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          console.error("Falha ao carregar pacotes:", error);
+          setPackageError("Não foi possível consultar os pacotes. Feche e abra o agendamento para tentar novamente.");
+        }
+      } finally {
+        if (!controller.signal.aborted) setPackageLoading(false);
+      }
+    }
+    void loadPackages();
+    return () => controller.abort();
+  }, [demoMode, demoProfiles, packageChoice, packageClientId]);
+
+  const selectedEnrollment = packageOption.startsWith("existing:") ? enrollments.find((entry) => entry.enrollmentId === packageOption.slice(9)) : undefined;
+  const selectedPackage = packageOption.startsWith("new:") ? packages.find((entry) => entry.id === packageOption.slice(4)) : undefined;
+  const packageItems = selectedEnrollment?.items ?? selectedPackage?.items ?? [];
+  const packageItem = packageItems.find((item) => item.id === packageService);
+  const usedSessions = selectedEnrollment?.used.filter((item) => item.serviceId === packageService).map((item) => item.number) ?? [];
+  if (editing?.packageSession && editing.packageSession.enrollmentId === selectedEnrollment?.enrollmentId && editing.packageSession.serviceId === packageService) {
+    const ownIndex = usedSessions.indexOf(editing.packageSession.number);
+    if (ownIndex >= 0) usedSessions.splice(ownIndex, 1);
+  }
+  const suggestedSession = packageItem ? nextPackageSession(packageItem.sessions, usedSessions) : null;
 
   async function saveAppointment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (savingRef.current) return;
-    if (packageChoice === "yes") {
-      setSaveError("O agendamento de pacotes ainda não está disponível.");
-      return;
-    }
     const data = new FormData(event.currentTarget);
     const customerName = String(data.get("customerName") ?? "").trim();
     if (!customerName) {
       setSaveError("Informe o nome do cliente.");
       return;
+    }
+    let packageSession: PackageSession | null = null;
+    if (packageChoice === "yes") {
+      const number = Number(packageNumber);
+      if (packageLoading || packageError || (!selectedEnrollment && !selectedPackage) || !packageItem
+        || !data.getAll("serviceIds").includes(packageService) || !Number.isInteger(number) || number < 1 || number > packageItem.sessions) {
+        setSaveError("Selecione o pacote, o serviço incluído no atendimento e uma sessão válida.");
+        return;
+      }
+      const originalUnchanged = editing?.packageSession && selectedEnrollment?.enrollmentId === editing.packageSession.enrollmentId
+        && packageService === editing.packageSession.serviceId && number === editing.packageSession.number;
+      if (demoMode && !originalUnchanged && number !== suggestedSession
+        && !window.confirm(`A sessão sugerida é ${suggestedSession === null ? "nenhuma: todas já estão agendadas" : `${suggestedSession} de ${packageItem.sessions}`}. Você escolheu ${number} de ${packageItem.sessions}. Deseja continuar?`)) return;
+      const source = selectedEnrollment ?? selectedPackage;
+      if (!source) {
+        setSaveError("Selecione um pacote válido.");
+        return;
+      }
+      packageSession = {
+        enrollmentId: selectedEnrollment?.enrollmentId ?? crypto.randomUUID(),
+        packageId: "packageId" in source ? source.packageId : source.id,
+        packageName: "packageName" in source ? source.packageName : source.name,
+        items: packageItems, serviceId: packageService, number,
+      };
     }
     const durationMinutes = Number(durationChoice === "manual" ? manualDuration : durationChoice);
     const moonBath = data.get("moonBath") === "yes" ? true : data.get("moonBath") === "no" ? false : null;
@@ -150,6 +240,7 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
         durationMinutes,
         moonBath,
         depositCents,
+        packageSession,
         services: selectedServices.filter((service): service is PortalService => !!service).map(({ id, name }) => ({ id, name })),
       };
       onSaved(simulated.date, simulated);
@@ -182,18 +273,23 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
         durationMinutes,
         moonBath,
         depositCents,
+        packageSession: packageSession ? {
+          enrollmentId: selectedEnrollment?.enrollmentId ?? null,
+          packageId: packageSession.packageId, serviceId: packageSession.serviceId, number: packageSession.number,
+        } : null,
         serviceIds: data.getAll("serviceIds"),
       };
-      const send = (confirmedClientId?: string, confirmedCompanionId?: string, confirmedBlocks?: BlockConfirmation[]) => fetch("/api/portal-agendamentos", {
+      const send = (confirmedClientId?: string, confirmedCompanionId?: string, confirmedBlocks?: BlockConfirmation[], confirmedPackage?: { suggested: number | null; number: number }) => fetch("/api/portal-agendamentos", {
         method: editing ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload, confirmedClientId, confirmedCompanionId, confirmedBlocks }),
+        body: JSON.stringify({ ...payload, confirmedClientId, confirmedCompanionId, confirmedBlocks, confirmedPackage }),
       });
       let response = await send();
       let result = await response.json();
       let confirmedClientId: string | undefined;
       let confirmedCompanionId: string | undefined;
       let confirmedBlocks: BlockConfirmation[] | undefined;
+      let confirmedPackage: { suggested: number | null; number: number } | undefined;
       let confirmations = 0;
       while (response.status === 409 && confirmations < 5) {
         if (result.client && typeof result.client.id === "string" && typeof result.client.name === "string") {
@@ -210,11 +306,19 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
             return;
           }
           confirmedBlocks = result.blocks;
+        } else if (result.packageConfirmation && (result.packageConfirmation.suggested === null || typeof result.packageConfirmation.suggested === "number")
+          && typeof result.packageConfirmation.number === "number" && typeof result.packageConfirmation.total === "number") {
+          const confirmation = result.packageConfirmation;
+          if (!window.confirm(`A sessão sugerida é ${confirmation.suggested === null ? "nenhuma: todas já estão agendadas" : `${confirmation.suggested} de ${confirmation.total}`}. Você escolheu ${confirmation.number} de ${confirmation.total}. Deseja continuar?`)) {
+            setSaveError("Agendamento não salvo. Confira a sessão do pacote.");
+            return;
+          }
+          confirmedPackage = { suggested: confirmation.suggested, number: confirmation.number };
         } else {
           break;
         }
         confirmations += 1;
-        response = await send(confirmedClientId, confirmedCompanionId, confirmedBlocks);
+        response = await send(confirmedClientId, confirmedCompanionId, confirmedBlocks, confirmedPackage);
         result = await response.json();
       }
       if (!response.ok) {
@@ -321,13 +425,13 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
               <div className="grid gap-2 sm:grid-cols-[145px_1fr] sm:items-center">
                 <label htmlFor="appointment-customer" className={labelClass}>{withCompanion ? "Nome cliente 1*:" : "Nome cliente*:"}</label>
                 <input id="appointment-customer" name="customerName" type="text" maxLength={120} autoComplete="off" required value={customerName} onChange={(event) => {
-                  if (selectedClient) { setSelectionNotice("Cliente desmarcada. Confira os dados antes de salvar."); setSkinType(""); }
+                  if (selectedClient) { setSelectionNotice("Cliente desmarcada. Confira os dados antes de salvar."); setSkinType(""); setPackageOption(""); setPackageService(""); setPackageNumber(""); }
                   setSelectedClient(null); setCustomerName(event.target.value); setClientQuery(event.target.value);
                 }} placeholder="Nome do cliente" className={fieldClass} />
-                {!editing && <ClientLookup query={clientQuery} selected={selectedClient} demoProfiles={demoMode ? demoProfiles ?? [] : undefined} onClear={() => {
-                  setSelectedClient(null); setClientQuery(customerName); setSelectionNotice("Cliente desmarcada. Confira os dados antes de salvar."); setSkinType("");
+                {!editing && <ClientLookup query={clientQuery} selected={selectedClient} demoProfiles={demoMode ? demoProfiles ?? [] : undefined} includeScheduled={packageChoice === "yes"} onClear={() => {
+                  setSelectedClient(null); setClientQuery(customerName); setSelectionNotice("Cliente desmarcada. Confira os dados antes de salvar."); setSkinType(""); setPackageOption(""); setPackageService(""); setPackageNumber("");
                 }} onSelect={(client) => {
-                  setSelectedClient(client); setClientQuery(""); setSelectionNotice("");
+                  setSelectedClient(client); setClientQuery(""); setSelectionNotice(""); setPackageOption(""); setPackageService(""); setPackageNumber("");
                   setCustomerName(client.name); setCustomerPhone(client.phone); setCustomerEmail(client.email); setCustomerBirthDate(client.birthDate ?? ""); setSkinType(client.skinType ?? "");
                 }} />}
                 {selectionNotice && <p role="status" className="text-xs text-[#72571f] sm:col-start-2">{selectionNotice}</p>}
@@ -337,7 +441,7 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
                 <div className="flex overflow-hidden rounded-lg border border-[#d9dce1] bg-white focus-within:border-[#11a7c0]">
                   <span className="flex items-center border-r border-[#d9dce1] px-3 text-sm text-[#555]">🇧🇷 +55</span>
                   <input id="appointment-phone" name="phone" type="tel" maxLength={40} autoComplete="off" value={customerPhone} onChange={(event) => {
-                    if (selectedClient) { setSelectionNotice("Cliente desmarcada. Confira os dados antes de salvar."); setSkinType(""); }
+                    if (selectedClient) { setSelectionNotice("Cliente desmarcada. Confira os dados antes de salvar."); setSkinType(""); setPackageOption(""); setPackageService(""); setPackageNumber(""); }
                     setSelectedClient(null); setCustomerPhone(event.target.value); setClientQuery(event.target.value);
                   }} placeholder="(00) 00000-0000" className="min-w-0 flex-1 px-3 py-2.5 text-base outline-none sm:text-sm" />
                 </div>
@@ -423,11 +527,39 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
                     + Adicionar Serviço
                   </button>
                   <label htmlFor="appointment-package" className="mt-2 text-sm font-semibold">É pacote?</label>
-                  <select id="appointment-package" value={packageChoice} onChange={(event) => setPackageChoice(event.target.value === "yes" ? "yes" : "no")} className={fieldClass}>
+                  <select id="appointment-package" value={packageChoice} onChange={(event) => { setPackageChoice(event.target.value === "yes" ? "yes" : "no"); setPackageOption(""); setPackageService(""); setPackageNumber(""); }} className={fieldClass}>
                     <option value="no">Não — atendimento avulso</option>
                     <option value="yes">Sim — pacote</option>
                   </select>
-                  {packageChoice === "yes" && <p role="status" className="text-sm text-[#72571f]">A contagem automática de sessões ainda não está disponível. O agendamento de pacotes não pode ser salvo por enquanto.</p>}
+                  {packageChoice === "yes" && <>
+                    {packageLoading && <p role="status" className="text-sm">Consultando pacotes...</p>}
+                    {packageError && <p role="alert" className="text-sm text-red-700">{packageError}</p>}
+                    {!selectedClient && !editing && <p className="text-sm text-[#72571f]">Se a cliente já tem pacote, selecione o cadastro dela nas sugestões de nome ou telefone.</p>}
+                    <label htmlFor="appointment-package-option" className="text-sm font-semibold">Pacote*</label>
+                    <select id="appointment-package-option" required value={packageOption} disabled={packageLoading || !!packageError} onChange={(event) => { setPackageOption(event.target.value); setPackageService(""); setPackageNumber(""); }} className={fieldClass}>
+                      <option value="">Selecione o pacote</option>
+                      {enrollments.length > 0 && <optgroup label="Pacotes da cliente">{enrollments.map((entry, index) => <option key={entry.enrollmentId} value={`existing:${entry.enrollmentId}`}>{entry.packageName} — pacote {index + 1}</option>)}</optgroup>}
+                      {packages.length > 0 && <optgroup label="Iniciar novo pacote">{packages.map((item) => <option key={item.id} value={`new:${item.id}`}>{item.name}</option>)}</optgroup>}
+                    </select>
+                    {selectedPackage && enrollments.some((entry) => entry.packageId === selectedPackage.id) && <p role="alert" className="rounded-lg bg-[#fff4d8] p-2 text-sm text-[#674916]">A cliente já tem este pacote. Para continuar a sequência, escolha o pacote na seção “Pacotes da cliente”; esta opção inicia outro pacote.</p>}
+                    {!packageLoading && !packageError && !packages.length && !enrollments.length && <p role="status" className="text-sm text-[#72571f]">Nenhum pacote cadastrado. Cadastre um pacote na seção Serviços / Pacotes.</p>}
+                    {packageOption && <>
+                      <label htmlFor="appointment-package-service" className="text-sm font-semibold">Serviço do pacote*</label>
+                      <select id="appointment-package-service" required value={packageService} onChange={(event) => { setPackageService(event.target.value); setPackageNumber(""); }} className={fieldClass}>
+                        <option value="">Selecione o serviço</option>
+                        {packageItems.map((item) => <option key={item.id} value={item.id}>{item.name} — {item.sessions} sessões</option>)}
+                      </select>
+                      {packageItem && <>
+                        <p role="status" className="rounded-lg bg-[#fff4d8] p-2 text-sm text-[#674916]">{suggestedSession === null ? "Todas as sessões deste serviço já estão agendadas." : `Sessão sugerida: ${suggestedSession} de ${packageItem.sessions}.`}</p>
+                        {!Object.values(serviceValues).includes(packageService) && <p className="text-sm text-[#72571f]">Selecione também este serviço no atendimento acima.</p>}
+                        <label htmlFor="appointment-package-number" className="text-sm font-semibold">Sessão do pacote*</label>
+                        <select id="appointment-package-number" required value={packageNumber} onChange={(event) => setPackageNumber(event.target.value)} className={fieldClass}>
+                          <option value="">Selecione a sessão</option>
+                          {Array.from({ length: packageItem.sessions }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1}ª sessão de {packageItem.sessions}{usedSessions.includes(index + 1) ? " — já agendada" : ""}</option>)}
+                        </select>
+                      </>}
+                    </>}
+                  </>}
                   {serviceError && <p role="alert" className="text-xs text-red-700">{serviceError} <button type="button" className="underline" onClick={() => void loadServices()}>Tentar novamente</button></p>}
                   {serviceNotice && <p role="status" className="text-xs text-green-700">{serviceNotice}</p>}
                 </div>
@@ -495,7 +627,7 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
             <button type="button" disabled={saving} onClick={() => dialogRef.current?.close()} className="rounded-lg border border-[#dedede] bg-white px-5 py-3 text-sm font-semibold text-[#333] hover:bg-[#f5f5f5]">
               Fechar
             </button>
-            <button type="submit" disabled={saving || loadingServices || !!serviceError || packageChoice === "yes"} className="rounded-lg bg-[#10a9bf] px-5 py-3 text-sm font-semibold text-white hover:bg-[#0e98ad] disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="submit" disabled={saving || loadingServices || !!serviceError || (packageChoice === "yes" && (packageLoading || !!packageError))} className="rounded-lg bg-[#10a9bf] px-5 py-3 text-sm font-semibold text-white hover:bg-[#0e98ad] disabled:cursor-not-allowed disabled:opacity-50">
               {saving ? "Salvando..." : "Salvar"}
             </button>
           </div>

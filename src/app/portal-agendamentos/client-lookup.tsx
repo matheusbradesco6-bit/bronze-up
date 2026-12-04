@@ -5,10 +5,11 @@ import { lastCompletedAppointment, matchesClientSearch, validClientFields, type 
 
 type DemoProfile = { client: PortalClient; appointments: ClientAppointment[] };
 
-export default function ClientLookup({ query, selected, demoProfiles, onSelect, onClear }: {
+export default function ClientLookup({ query, selected, demoProfiles, includeScheduled = false, onSelect, onClear }: {
   query: string;
   selected: PortalClient | null;
   demoProfiles?: DemoProfile[];
+  includeScheduled?: boolean;
   onSelect: (client: PortalClient) => void;
   onClear: () => void;
 }) {
@@ -38,12 +39,12 @@ export default function ClientLookup({ query, selected, demoProfiles, onSelect, 
         let clients: PortalClient[];
         if (demoProfiles) {
           clients = demoProfiles.filter((entry) =>
-            matchesClientSearch(entry.client, query) && lastCompletedAppointment(entry.appointments, new Date()) !== null)
+            matchesClientSearch(entry.client, query) && (includeScheduled || lastCompletedAppointment(entry.appointments, new Date()) !== null))
             .map((entry) => entry.client).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
           setHasMore(clients.length > 50);
           clients = clients.slice(0, 50);
         } else {
-          const response = await fetch(`/api/portal-clientes/sugestoes?q=${encodeURIComponent(query.trim())}`, { cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]) });
+          const response = await fetch(`/api/portal-clientes/sugestoes?q=${encodeURIComponent(query.trim())}${includeScheduled ? "&pacotes=1" : ""}`, { cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]) });
           const result = await response.json();
           if (!response.ok) throw new Error(result.error || "Não foi possível buscar clientes.");
           if (typeof result.hasMore !== "boolean" || !Array.isArray(result.clients) || !result.clients.every((item: unknown) =>
@@ -70,7 +71,7 @@ export default function ClientLookup({ query, selected, demoProfiles, onSelect, 
       }
     }, 300);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [query, selected, demoProfiles]);
+  }, [query, selected, demoProfiles, includeScheduled]);
 
   useEffect(() => {
     setHistory(null);

@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { ChevronDown, ChevronUp, Download, Search, Trash2 } from "lucide-react";
 import { appointmentCustomerNames, appointmentDepositText, endTime, type PortalAppointment } from "./portal-appointment";
+import { packageSessionText } from "./portal-package-session";
 import "./appointment-print.css";
 
 const fieldClass = "h-10 w-full rounded-lg border border-[#d9dce1] bg-white px-3 text-sm text-[#333] outline-none focus:border-[#398dcc]";
@@ -157,7 +158,7 @@ export default function AppointmentList({ appointments, loading, loadError, onRe
                   <td className="px-3 py-4"><input type="checkbox" disabled={loading || !!loadError || removing} aria-label={`Selecionar agendamento de ${appointment.customerName} em ${appointment.date} às ${appointment.time}`} checked={selected.includes(appointment.id)} onChange={(event) => setSelected((current) => event.target.checked ? [...current, appointment.id] : current.filter((id) => id !== appointment.id))} /></td>
                   <td className="px-3 py-4">Agendado</td>
                   <td className="px-3 py-4">{appointmentCustomerNames(appointment)}{appointment.depositCents != null && <span className="mt-1 block text-xs text-[#72571f]">{appointmentDepositText(appointment.depositCents)}.</span>}</td>
-                  <td className="px-3 py-4">{appointment.services.map((service) => service.name).join(", ")}</td>
+                  <td className="px-3 py-4">{appointment.services.map((service) => service.name).join(", ")}{appointment.packageSession && <span className="mt-1 block text-xs text-[#72571f]">{packageSessionText(appointment.packageSession)}</span>}</td>
                   <td className="px-3 py-4">{appointment.date.split("-").reverse().join("/")}</td>
                   <td className="px-3 py-4">{appointment.time} – {endTime(appointment.time, appointment.durationMinutes)}</td>
                   <td className="px-3 py-4">{appointment.moonBath === null ? "Não informado" : appointment.moonBath ? "Sim" : "Não"}</td>

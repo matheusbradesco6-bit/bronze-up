@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { ClientAppointment, PortalClient } from "./portal-client";
 import { appointmentDepositText, endTime } from "./portal-appointment";
+import { packageSessionText } from "./portal-package-session";
 
 export default function ClientProfile({ client, demoAppointments, onClose }: { client: PortalClient; demoAppointments?: ClientAppointment[]; onClose: () => void }) {
   const [profile, setProfile] = useState<{ client: PortalClient; appointments: ClientAppointment[] } | null>(
@@ -57,6 +58,7 @@ export default function ClientProfile({ client, demoAppointments, onClose }: { c
             <p>{item.services.map((service) => service.name).join(", ")}</p>
             <p>Duração: {item.durationMinutes} minutos</p>
             <p>Banho de lua: {item.moonBath === null ? "Não informado" : item.moonBath ? "Sim" : "Não"}</p>
+            {item.packageSession && <p>{packageSessionText(item.packageSession)}</p>}
             {item.otherParticipant && <p>Outra cliente: {item.otherParticipant}</p>}
             {item.depositCents !== null && <p>{appointmentDepositText(item.depositCents)}.</p>}
             <p className="mt-1 whitespace-pre-wrap break-words"><span className="font-semibold">Observações: </span>{item.notes || "—"}</p>

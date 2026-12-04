@@ -5,7 +5,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const query = (new URL(request.url).searchParams.get("q") ?? "").trim();
+  const params = new URL(request.url).searchParams;
+  const query = (params.get("q") ?? "").trim();
+  const includeScheduled = params.get("pacotes") === "1";
   const digits = query.replace(/\D/g, "");
   if (query.length < 2 || query.length > 120) {
     return NextResponse.json({ error: "Digite pelo menos dois caracteres para buscar clientes." }, { status: 400 });
@@ -19,14 +21,14 @@ export async function GET(request: Request) {
       from public.portal_clients c
       where (left(lower(btrim(c.name)), char_length(lower(${query}::text))) = lower(${query}::text)
         or (${digits.length >= 3} and position(${digits}::text in c.phone_key) > 0))
-        and exists (
+        and (${includeScheduled} or exists (
           select 1 from public.portal_appointments a
           where (a.client_id = c.id or a.companion_client_id = c.id
             or (a.client_id is null and a.companion_client_id is distinct from c.id and c.phone_key is not null
               and nullif(regexp_replace(a.customer_phone, '[^0-9]', '', 'g'), '') = c.phone_key))
             and a.appointment_date + a.appointment_time + a.duration_minutes * interval '1 minute'
               <= now() at time zone 'America/Sao_Paulo'
-        )
+        ))
       order by c.name, c.code limit 51`;
     const legacy = await sql<{ id: string; name: string; phone: string; email: string; birthDate: string | null; notes: string; date: string }[]>`
       select id, name, phone, email, "birthDate", notes, date from (

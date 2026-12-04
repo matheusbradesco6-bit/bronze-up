@@ -8,6 +8,7 @@ import type { PortalBlock } from "./portal-block";
 import { calendarEndMinutes, calendarHours, calendarStartMinutes } from "./calendar-hours";
 import CancelAppointmentButton from "./cancel-appointment-button";
 import EditAppointmentButton from "./edit-appointment-button";
+import { packageSessionText } from "./portal-package-session";
 
 const quarterHours = [0, 15, 30, 45];
 const machines: { id: Machine; name: string; color: string }[] = [
@@ -107,6 +108,7 @@ export function OtherAppointments({ date, appointments, canceling, onCancel, onE
             <p className="font-bold">{appointmentCustomerNames(appointment)}</p>
             <p>{appointment.services.map((service) => service.name).join(", ")}</p>
             <p>Banho de lua: {appointment.moonBath === null ? "Não informado" : appointment.moonBath ? "Sim" : "Não"}</p>
+            {appointment.packageSession && <p>{packageSessionText(appointment.packageSession)}</p>}
             {appointment.depositCents != null && <p className="font-semibold">{appointmentDepositText(appointment.depositCents)}</p>}
             {appointment.notes && <p className="break-words italic">Obs.: {appointment.notes}</p>}
           </li>

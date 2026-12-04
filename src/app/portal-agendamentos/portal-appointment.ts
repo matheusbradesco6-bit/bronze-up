@@ -1,4 +1,5 @@
 import type { SkinType } from "./portal-client";
+import type { PackageSession } from "./portal-package-session";
 
 export type PortalAppointment = {
   id: string;
@@ -11,9 +12,11 @@ export type PortalAppointment = {
   moonBath: boolean | null;
   services: { id: string; name: string }[];
   notes?: string;
+  packageSession?: PackageSession | null;
 };
 
 export type PortalAppointmentDetail = PortalAppointment & {
+  clientId?: string | null;
   simulatedClientId?: string;
   phone: string;
   email: string;

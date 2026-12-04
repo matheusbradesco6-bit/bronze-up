@@ -61,18 +61,6 @@ export async function fetchAvailabilityData(signal: AbortSignal) {
   }
 }
 
-export function excludePastTimes(date: string, availability: Availability, now: Date): Availability {
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
-  const time = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(now);
-  const [hours, minutes, seconds] = time.split(":").map(Number);
-  const currentMinute = hours * 60 + minutes + seconds / 60;
-  const future = (slot: string) => {
-    const [hour, minute] = slot.split(":").map(Number);
-    return date > today || (date === today && hour * 60 + minute > currentMinute);
-  };
-  return { ...availability, sunray: availability.sunray.filter(future), fiorini: availability.fiorini.filter(future) };
-}
-
 function busyIntervals(appointments: PortalAppointment[], blocks: Pick<PortalBlock, "start" | "end">[]) {
   const busyAppointments = appointments.map((appointment) => {
     const start = minuteTimestamp(`${appointment.date}T${appointment.time}`);
@@ -85,28 +73,6 @@ function busyIntervals(appointments: PortalAppointment[], blocks: Pick<PortalBlo
     return { start, end };
   });
   return { busyAppointments, busyBlocks };
-}
-
-export function calculateAvailableTimes(date: string, appointments: PortalAppointment[], blocks: Pick<PortalBlock, "start" | "end">[], moonBath: boolean, now: Date): Availability {
-  const dayStart = minuteTimestamp(`${date}T00:00`);
-  const duration = moonBath ? 90 : 60;
-  const { busyAppointments, busyBlocks } = busyIntervals(appointments, blocks);
-  const starts: number[] = [];
-  for (let start = 9 * 60; start + duration <= 12 * 60; start += duration) starts.push(start);
-  for (let start = 13 * 60; start <= 18 * 60; start += duration) starts.push(start);
-
-  const availableFor = (machine: Machine) => starts.filter((start) => {
-    const startAt = dayStart + start * 60000;
-    const endAt = startAt + duration * 60000;
-    const overlaps = (interval: { start: number; end: number }) => interval.start < endAt && interval.end > startAt;
-    return !busyBlocks.some(overlaps) && !busyAppointments.some((item) => (!item.machines.length || item.machines.includes(machine)) && overlaps(item));
-  }).map((start) => `${String(Math.floor(start / 60)).padStart(2, "0")}:${String(start % 60).padStart(2, "0")}`);
-
-  return excludePastTimes(date, {
-    fiorini: availableFor("fiorini"),
-    sunray: availableFor("sunray"),
-    unidentified: busyAppointments.some((item) => item.machines.length === 0 && item.start < dayStart + 86400000 && item.end > dayStart),
-  }, now);
 }
 
 export function calculateAgendaSuggestions(date: string, appointments: PortalAppointment[], blocks: Pick<PortalBlock, "start" | "end">[], moonBath: boolean, now: Date): Availability {
