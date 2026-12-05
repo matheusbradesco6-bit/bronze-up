@@ -340,7 +340,17 @@ async function save(request: Request, editing: boolean) {
         await tx`insert into public.portal_appointments (id, client_id, companion_client_id, customer_name, customer_phone, customer_email, customer_birth_date, notes, appointment_date, appointment_time, duration_minutes, moon_bath, services, deposit_cents, package_session)
           values (${id}, ${primaryId}, ${companionId}, ${customerName}, ${phone}, ${email}, ${birthDate}, ${notes}, ${date}, ${time}, ${duration}, ${moonBath}, ${serviceData}, ${depositCents}, ${session ? tx.json(session) : null})`;
       }
-      return { kind: "saved" as const, blocksAdjusted: conflicts.length > 0 };
+      return {
+        kind: "saved" as const,
+        blocksAdjusted: conflicts.length > 0,
+        messageAppointment: {
+          customerName: editing && previous?.client_id ? customerName : existingPrimary?.name ?? customerName,
+          companionName: companionData ? (previous?.companion_client_id ? companionData.name : existingCompanion?.name ?? companionData.name) : null,
+          date,
+          time,
+          services,
+        },
+      };
     });
     if (result.kind === "missing") return NextResponse.json({ error: "Agendamento não encontrado." }, { status: 404 });
     if (result.kind === "service_missing") return NextResponse.json({ error: "Um dos serviços selecionados não está mais disponível." }, { status: 400 });
@@ -354,7 +364,7 @@ async function save(request: Request, editing: boolean) {
     if (result.kind === "all_day_block") return NextResponse.json({ error: "Este horário conflita com uma folga ou bloqueio de dia inteiro. Ajuste esse bloqueio manualmente." }, { status: 409 });
     if (result.kind === "too_many_blocks") return NextResponse.json({ error: "Há muitos bloqueios neste período. Ajuste-os manualmente antes de agendar." }, { status: 409 });
     if (result.kind === "block_confirmation") return NextResponse.json({ error: "O agendamento avança sobre um bloqueio.", blocks: result.blocks }, { status: 409 });
-    return NextResponse.json({ id, blocksAdjusted: result.blocksAdjusted }, { status: editing ? 200 : 201 });
+    return NextResponse.json({ id, blocksAdjusted: result.blocksAdjusted, messageAppointment: result.messageAppointment }, { status: editing ? 200 : 201 });
   } catch (error) {
     if (error instanceof Error && error.message.includes("portal_blocked_time")) {
       return NextResponse.json({ error: "O período escolhido está bloqueado. Escolha outro horário." }, { status: 409 });

@@ -16,9 +16,10 @@ function readAppointment(value: unknown): MessageAppointment {
   return { customerName: value.customerName, companionName: value.companionName, date: value.date, time: value.time, services: value.services };
 }
 
-export default function AfterBookingMessage({ savedId, simulated, demoTemplate, onClose }: {
+export default function AfterBookingMessage({ savedId, simulated, savedAppointment, demoTemplate, onClose }: {
   savedId?: string;
   simulated?: PortalAppointmentDetail;
+  savedAppointment?: unknown;
   demoTemplate?: string;
   onClose: () => void;
 }) {
@@ -49,16 +50,19 @@ export default function AfterBookingMessage({ savedId, simulated, demoTemplate, 
           appointment = readAppointment({ ...simulated, companionName: simulated.companionName ?? null });
           template = demoTemplate ?? "";
         } else {
-          if (!savedId) throw new Error("Não foi possível identificar o agendamento salvo. Consulte a agenda.");
-          const [appointmentResponse, templateResponse] = await Promise.all([
-            fetch(`/api/portal-agendamentos?id=${encodeURIComponent(savedId)}`, { cache: "no-store", signal: controller.signal }),
-            fetch("/api/portal-mensagens-automaticas", { cache: "no-store", signal: controller.signal }),
-          ]);
-          if (!appointmentResponse.ok || !templateResponse.ok) throw new Error("Não foi possível carregar o agendamento ou o modelo de mensagem. Tente novamente.");
-          const appointmentResult: unknown = await appointmentResponse.json();
+          if (savedAppointment !== undefined) {
+            appointment = readAppointment(savedAppointment);
+          } else {
+            if (!savedId) throw new Error("Não foi possível identificar o agendamento salvo. Consulte a agenda.");
+            const appointmentResponse = await fetch(`/api/portal-agendamentos?id=${encodeURIComponent(savedId)}`, { cache: "no-store", signal: controller.signal });
+            if (!appointmentResponse.ok) throw new Error("Não foi possível carregar o agendamento. Tente novamente.");
+            const appointmentResult: unknown = await appointmentResponse.json();
+            if (typeof appointmentResult !== "object" || appointmentResult === null || !("appointment" in appointmentResult)) throw new Error("Resposta inválida ao consultar o agendamento salvo.");
+            appointment = readAppointment(appointmentResult.appointment);
+          }
+          const templateResponse = await fetch("/api/portal-mensagens-automaticas", { cache: "no-store", signal: controller.signal });
+          if (!templateResponse.ok) throw new Error("Não foi possível carregar o modelo de mensagem. Tente novamente.");
           const templateResult: unknown = await templateResponse.json();
-          if (typeof appointmentResult !== "object" || appointmentResult === null || !("appointment" in appointmentResult)) throw new Error("Resposta inválida ao consultar o agendamento salvo.");
-          appointment = readAppointment(appointmentResult.appointment);
           if (typeof templateResult !== "object" || templateResult === null || !("messages" in templateResult) || !Array.isArray(templateResult.messages)) throw new Error("Resposta inválida ao consultar o modelo.");
           const matches: unknown[] = templateResult.messages.filter((entry: unknown) => typeof entry === "object" && entry !== null && "kind" in entry && entry.kind === "after_booking");
           if (matches.length > 1 || (matches.length === 1 && (typeof matches[0] !== "object" || matches[0] === null || !("content" in matches[0]) || typeof matches[0].content !== "string"))) throw new Error("Resposta inválida ao consultar o modelo.");
@@ -75,7 +79,7 @@ export default function AfterBookingMessage({ savedId, simulated, demoTemplate, 
     }
     void load();
     return () => { active = false; controller.abort(); window.clearTimeout(timeout); };
-  }, [savedId, simulated, demoTemplate, retry]);
+  }, [savedId, simulated, savedAppointment, demoTemplate, retry]);
 
   async function copy() {
     setCopyError("");

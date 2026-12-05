@@ -84,7 +84,7 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
   const [availabilityMoonBath, setAvailabilityMoonBath] = useState(false);
   const [messagesVisited, setMessagesVisited] = useState(false);
   const demoAfterBookingTemplate = useRef("");
-  const [savedAppointmentMessage, setSavedAppointmentMessage] = useState<{ savedId?: string; simulated?: PortalAppointmentDetail } | null>(null);
+  const [savedAppointmentMessage, setSavedAppointmentMessage] = useState<{ savedId?: string; simulated?: PortalAppointmentDetail; messageAppointment?: unknown } | null>(null);
   const [section, setSection] = useState<"calendar" | "availability" | "list" | "blocks" | "clients" | "birthdays" | "absent" | "loyalty" | "services" | "packages" | "reminders" | "register-reminders" | "stock" | "automatic-messages">("calendar");
   const isReminderSection = section === "reminders" || section === "register-reminders";
   const reminderDrafts = useRef<Record<string, string>>({});
@@ -668,7 +668,7 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
           editing={appointment.editing}
           onBlockSaved={() => void loadBlocks()}
           onClose={() => setAppointment(null)}
-          onSaved={(date, simulated, savedId) => {
+          onSaved={(date, simulated, savedId, messageAppointment) => {
             const [year, month, day] = date.split("-").map(Number);
             setSelectedDate(new Date(year, month - 1, day));
             setClientsVersion((version) => version + 1);
@@ -678,11 +678,11 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
               setDemoNotice("Agendamento simulado na prévia. Nenhum dado real foi alterado.");
             }
             else if (!demoMode) void loadAppointments();
-            setSavedAppointmentMessage({ savedId, simulated });
+            setSavedAppointmentMessage({ savedId, simulated, messageAppointment });
           }}
         />
       )}
-      {!appointment && savedAppointmentMessage && <AfterBookingMessage savedId={savedAppointmentMessage.savedId} simulated={savedAppointmentMessage.simulated} demoTemplate={demoAfterBookingTemplate.current} onClose={() => setSavedAppointmentMessage(null)} />}
+      {!appointment && savedAppointmentMessage && <AfterBookingMessage savedId={savedAppointmentMessage.savedId} simulated={savedAppointmentMessage.simulated} savedAppointment={savedAppointmentMessage.messageAppointment} demoTemplate={demoAfterBookingTemplate.current} onClose={() => setSavedAppointmentMessage(null)} />}
       {blockDate && <BlockDialog date={localDateString(blockDate)} onSaved={() => void loadBlocks()} onClose={() => setBlockDate(null)} />}
     </main>
   );

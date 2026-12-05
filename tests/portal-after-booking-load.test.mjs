@@ -41,7 +41,7 @@ function find(element, predicate) {
   return predicate(element) ? element : find(element.props?.children, predicate);
 }
 
-async function loadWith(fetchMock) {
+async function loadWith(fetchMock, savedAppointment) {
   const originalFetch = globalThis.fetch;
   const originalWindow = globalThis.window;
   globalThis.fetch = fetchMock;
@@ -49,7 +49,7 @@ async function loadWith(fetchMock) {
   try {
     states = [];
     effects = [];
-    const render = () => { index = 0; effects = []; return componentModule.exports.default({ savedId: "id-salvo", onClose() {} }); };
+    const render = () => { index = 0; effects = []; return componentModule.exports.default({ savedId: "id-salvo", savedAppointment, onClose() {} }); };
     render();
     const cleanups = effects.map((effect) => effect());
     await new Promise((resolve) => setImmediate(resolve));
@@ -72,6 +72,22 @@ test("consulta o modelo e o agendamento salvo para mostrar a mensagem final", as
   });
   assert.deepEqual(requests, ["/api/portal-agendamentos?id=id-salvo", "/api/portal-mensagens-automaticas"]);
   assert.equal(find(tree, (element) => element.props?.id === "after-booking-preview").props.value, "Ana e Bia: 10/12/2026 10:15 Sunray");
+});
+
+test("usa os dados confirmados no salvamento sem consultar novamente o agendamento", async () => {
+  const requests = [];
+  const appointment = { customerName: "Ana", companionName: "Bia", date: "2026-12-10", time: "10:15", services: [{ name: "Sunray" }] };
+  const tree = await loadWith(async (url) => {
+    requests.push(url);
+    return { ok: true, json: async () => ({ messages: [{ kind: "after_booking", content: "{nome}: {data} {horario} {protocolo}" }] }) };
+  }, appointment);
+  assert.deepEqual(requests, ["/api/portal-mensagens-automaticas"]);
+  assert.equal(find(tree, (element) => element.props?.id === "after-booking-preview").props.value, "Ana e Bia: 10/12/2026 10:15 Sunray");
+});
+
+test("não apresenta mensagem quando os dados retornados pelo salvamento são inválidos", async () => {
+  const tree = await loadWith(async () => { throw new Error("Não deveria consultar"); }, { customerName: "Ana" });
+  assert.match(find(tree, (element) => element.props?.role === "alert").props.children, /Resposta inválida/);
 });
 
 test("falha na consulta informa o erro sem apagar a confirmação do agendamento", async () => {

@@ -49,10 +49,12 @@ async function submit({ minutes, moonBath, confirmResult = true, editing = true,
   const saved = [];
   const savedIds = [];
   const simulated = [];
+  const savedMessages = [];
+  const messageAppointment = { customerName: "Cliente", companionName: null, date: "2026-11-29", time: "08:00", services: [{ name: "Serviço" }] };
   globalThis.window = { confirm: (message) => { confirmations.push(message); return confirmResult; } };
   globalThis.fetch = async (_url, options) => {
     requests.push({ method: options.method, body: JSON.parse(options.body) });
-    return { ok: true, json: async () => ({ id: "appointment-id" }) };
+    return { ok: true, json: async () => ({ id: "appointment-id", messageAppointment }) };
   };
   globalThis.FormData = class {
     get(name) { return { customerName: "Cliente", date: "2026-11-29", time: "08:00", moonBath }[name] ?? null; }
@@ -63,7 +65,7 @@ async function submit({ minutes, moonBath, confirmResult = true, editing = true,
     const props = {
       date: "2026-11-29", time: "08:00", onClose() {}, onBlockSaved() {},
       demoMode,
-      onSaved: (date, appointment, id) => { saved.push(date); if (appointment) simulated.push(appointment); if (id) savedIds.push(id); },
+      onSaved: (date, appointment, id, message) => { saved.push(date); if (appointment) simulated.push(appointment); if (id) savedIds.push(id); if (message) savedMessages.push(message); },
       ...(editing ? { editing: { id: "appointment-id", durationMinutes: minutes, moonBath: moonBath === "yes", services: [], depositCents } } : {}),
     };
     const render = () => { stateIndex = 0; return AppointmentDialog(props); };
@@ -91,7 +93,7 @@ async function submit({ minutes, moonBath, confirmResult = true, editing = true,
     const form = findElement(tree, (element) => element.type === "form");
     assert.ok(form);
     await form.props.onSubmit({ preventDefault() {}, currentTarget: {} });
-    return { confirmations, requests, saved, savedIds, simulated };
+    return { confirmations, requests, saved, savedIds, savedMessages, simulated };
   } finally {
     Object.assign(globalThis, original);
   }
@@ -119,12 +121,14 @@ test("menos de 90 minutos com banho de lua exige confirmação antes de salvar",
   assert.equal(confirmed.requests[0].body.moonBath, true);
   assert.equal(confirmed.saved.length, 1);
   assert.deepEqual(confirmed.savedIds, ["appointment-id"]);
+  assert.equal(confirmed.savedMessages[0].customerName, "Cliente");
 
   const created = await submit({ minutes: 60, moonBath: "yes", editing: false });
   assert.equal(created.confirmations.length, 1);
   assert.equal(created.requests[0].method, "POST");
   assert.equal(created.requests[0].body.durationMinutes, 60);
   assert.deepEqual(created.savedIds, ["appointment-id"]);
+  assert.equal(created.savedMessages[0].services[0].name, "Serviço");
 });
 
 test("sinal fica fechado e o valor é preservado ao salvar ou fechar o seletor", async () => {

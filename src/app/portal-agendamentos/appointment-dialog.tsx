@@ -15,7 +15,7 @@ type AppointmentDialogProps = {
   date: string;
   time: string;
   onClose: () => void;
-  onSaved: (date: string, simulated?: PortalAppointmentDetail, savedId?: string) => void;
+  onSaved: (date: string, simulated?: PortalAppointmentDetail, savedId?: string, messageAppointment?: unknown) => void;
   onBlockSaved: () => void;
   editing?: PortalAppointmentDetail;
   demoMode?: boolean;
@@ -326,7 +326,7 @@ export default function AppointmentDialog({ date, time, onClose, onSaved, onBloc
         return;
       }
       if (result.blocksAdjusted) onBlockSaved();
-      onSaved(String(data.get("date")), undefined, typeof result.id === "string" ? result.id : undefined);
+      onSaved(String(data.get("date")), undefined, typeof result.id === "string" ? result.id : undefined, result.messageAppointment);
       dialogRef.current?.close();
     } catch (error) {
       console.error("Falha na comunicação ao salvar agendamento:", error);

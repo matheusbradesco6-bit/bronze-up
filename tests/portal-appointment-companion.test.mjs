@@ -49,6 +49,27 @@ function mockDatabase({ clients = {}, previous = null, blocks = [], sourceAppoin
   return { calls, begin: async (_isolation, callback) => callback(tx) };
 }
 
+test("retorna os dados efetivamente salvos para a mensagem após criar ou editar", async () => {
+  database = mockDatabase({ clients: {
+    "11911111111": { id: primaryId, name: "Ana cadastrada" },
+    "11922222222": { id: companionId, name: "Bia cadastrada" },
+  } });
+  let response = await POST(request("POST", { ...body, confirmedClientId: primaryId, confirmedCompanionId: companionId }));
+  assert.equal(response.status, 201);
+  assert.deepEqual((await response.json()).messageAppointment, {
+    customerName: "Ana cadastrada", companionName: "Bia cadastrada",
+    date: body.date, time: body.time, services: [{ id: "service", name: "Serviço" }],
+  });
+
+  database = mockDatabase({ previous: { services: [], client_id: primaryId, companion_client_id: companionId } });
+  response = await PUT(request("PUT", { ...body, id: appointmentId }));
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).messageAppointment, {
+    customerName: "Ana", companionName: "Bia",
+    date: body.date, time: body.time, services: [{ id: "service", name: "Serviço" }],
+  });
+});
+
 test("exige banho de lua nos novos agendamentos e preserva resposta antiga vazia na edição", async () => {
   for (const moonBath of [null, undefined]) {
     database = mockDatabase();
