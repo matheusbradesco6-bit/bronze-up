@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import AppointmentDialog from "./appointment-dialog";
+import AfterBookingMessage from "./after-booking-message";
+import AutomaticMessages from "./automatic-messages";
 import AvailableTimesPanel from "./available-times-panel";
 import { validAvailabilityAppointments, validAvailabilityBlocks } from "./available-times";
 import AppointmentList from "./appointment-list";
@@ -38,6 +40,7 @@ import {
   Clock3,
   LayoutGrid,
   List,
+  MessageCircle,
   MoreVertical,
   Package,
   Plus,
@@ -79,7 +82,10 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
   const [menuVisible, setMenuVisible] = useState(false);
   const [availableTimesOpen, setAvailableTimesOpen] = useState(false);
   const [availabilityMoonBath, setAvailabilityMoonBath] = useState(false);
-  const [section, setSection] = useState<"calendar" | "availability" | "list" | "blocks" | "clients" | "birthdays" | "absent" | "loyalty" | "services" | "packages" | "reminders" | "register-reminders" | "stock">("calendar");
+  const [messagesVisited, setMessagesVisited] = useState(false);
+  const demoAfterBookingTemplate = useRef("");
+  const [savedAppointmentMessage, setSavedAppointmentMessage] = useState<{ savedId?: string; simulated?: PortalAppointmentDetail } | null>(null);
+  const [section, setSection] = useState<"calendar" | "availability" | "list" | "blocks" | "clients" | "birthdays" | "absent" | "loyalty" | "services" | "packages" | "reminders" | "register-reminders" | "stock" | "automatic-messages">("calendar");
   const isReminderSection = section === "reminders" || section === "register-reminders";
   const reminderDrafts = useRef<Record<string, string>>({});
   const [todayReminder, setTodayReminder] = useState<{ date: string; pending: boolean } | null>(null);
@@ -365,19 +371,19 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
           <div className="flex items-center gap-2 border-b border-[#795019]/20 px-3 py-3 text-[11px] text-[#49351d]">
             <span className="size-2 rounded-full bg-[#a82d35]" /> WhatsApp desconectado
           </div>
-          <nav aria-label="Menu do portal" className="flex gap-1 overflow-x-auto p-2 md:flex-1 md:flex-col md:overflow-y-auto">
-            <button type="button" onClick={() => setAppointment({ date: selectedDate ?? new Date(), time: "08:00" })} className="flex shrink-0 items-center gap-2 rounded-md bg-[#563b17] px-2 py-2.5 text-left text-xs font-semibold text-white transition hover:bg-[#3f2a10]">
+          <nav aria-label="Menu do portal" className="flex max-h-[70dvh] flex-col gap-1 overflow-y-auto p-2 md:max-h-none md:flex-1">
+            <button type="button" onClick={() => setAppointment({ date: selectedDate ?? new Date(), time: "08:00" })} className="flex min-h-11 shrink-0 items-center gap-2 rounded-md bg-[#563b17] px-3 py-2.5 text-left text-sm font-semibold text-white transition hover:bg-[#3f2a10] md:min-h-0 md:px-2 md:text-xs">
               <Plus className="size-4 shrink-0" />
               <span>Agendar</span>
             </button>
-            <div className="flex shrink-0 flex-col gap-1">
+            <div className="flex flex-col gap-1">
             <details open className="group shrink-0">
-              <summary className="flex cursor-pointer list-none items-center gap-2 px-2 py-2.5 text-xs font-semibold text-[#3d2b13] [&::-webkit-details-marker]:hidden">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-2 py-2.5 text-sm font-semibold text-[#3d2b13] md:min-h-0 md:text-xs [&::-webkit-details-marker]:hidden">
                 <CalendarDays className="size-4 shrink-0" />
                 <span>Agenda</span>
                 <ChevronDown className="ml-auto size-4 -rotate-90 transition-transform group-open:rotate-0" aria-hidden="true" />
               </summary>
-              <div className="flex gap-1 pl-2 md:flex-col">
+              <div className="grid grid-cols-2 gap-2 pl-2 sm:grid-cols-3 md:flex md:flex-col md:gap-1">
                 {agendaItems.map(({ label, icon: Icon }) => {
                   const active = (label === "Calendário" && section === "calendar") || (label === "Listagem" && section === "list") || (label === "Bloqueios" && section === "blocks");
                   return (
@@ -386,8 +392,8 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
                     key={label}
                     aria-current={active ? "page" : undefined}
                     onClick={label === "Calendário" ? () => { setSection("calendar"); setSelectedDate(new Date()); } : label === "Listagem" ? () => setSection("list") : label === "Bloqueios" ? () => setSection("blocks") : undefined}
-                    className={`flex shrink-0 items-center gap-2 rounded-md px-2 py-2.5 text-left text-xs transition ${
-                      active ? "bg-[#704a1c] font-semibold text-white" : "text-[#49351d] hover:bg-[#ead2cb] hover:text-[#24180a]"
+                    className={`flex min-h-11 min-w-0 items-center gap-2 rounded-md border px-2 py-2.5 text-left text-sm transition md:min-h-0 md:shrink-0 md:border-0 md:text-xs ${
+                      active ? "border-[#704a1c] bg-[#704a1c] font-semibold text-white" : "border-[#dfc9bd] bg-white/70 text-[#49351d] hover:bg-[#ead2cb] hover:text-[#24180a] md:bg-transparent"
                     }`}
                   >
                     <Icon className="size-4 shrink-0" />
@@ -398,17 +404,17 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
               </div>
             </details>
             <div>
-              <button type="button" aria-expanded={availableTimesOpen} aria-controls="available-times-menu" onClick={() => setAvailableTimesOpen((open) => !open)} className="flex w-full items-center gap-2 rounded-md px-2 py-2.5 text-left text-xs font-semibold text-[#3d2b13] transition hover:bg-[#ead2cb] hover:text-[#24180a]">
+              <button type="button" aria-expanded={availableTimesOpen} aria-controls="available-times-menu" onClick={() => setAvailableTimesOpen((open) => !open)} className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-2.5 text-left text-sm font-semibold text-[#3d2b13] transition hover:bg-[#ead2cb] hover:text-[#24180a] md:min-h-0 md:text-xs">
                 <Clock3 className="size-4 shrink-0" />
                 <span>Horários disponíveis</span>
                 <ChevronDown aria-hidden="true" className={`ml-auto size-4 shrink-0 transition-transform ${availableTimesOpen ? "rotate-0" : "-rotate-90"}`} />
               </button>
-              <div id="available-times-menu" hidden={!availableTimesOpen} className="pl-4">
+              <div id="available-times-menu" hidden={!availableTimesOpen} className={availableTimesOpen ? "grid grid-cols-2 gap-2 pl-2 md:block md:pl-4" : "hidden"}>
                 {[
                   { label: "Com banho de lua", moonBath: true },
                   { label: "Sem banho de lua", moonBath: false },
                 ].map((item) => (
-                  <button key={item.label} type="button" aria-current={section === "availability" && availabilityMoonBath === item.moonBath ? "page" : undefined} onClick={() => { setAvailabilityMoonBath(item.moonBath); setSection("availability"); }} className={`block rounded-md px-2 py-2.5 text-left text-xs transition ${section === "availability" && availabilityMoonBath === item.moonBath ? "bg-[#704a1c] font-semibold text-white" : "text-[#49351d] hover:bg-[#ead2cb] hover:text-[#24180a]"}`}>
+                  <button key={item.label} type="button" aria-current={section === "availability" && availabilityMoonBath === item.moonBath ? "page" : undefined} onClick={() => { setAvailabilityMoonBath(item.moonBath); setSection("availability"); }} className={`min-h-11 min-w-0 rounded-md border px-2 py-2.5 text-left text-sm transition md:block md:min-h-0 md:border-0 md:text-xs ${section === "availability" && availabilityMoonBath === item.moonBath ? "border-[#704a1c] bg-[#704a1c] font-semibold text-white" : "border-[#dfc9bd] bg-white/70 text-[#49351d] hover:bg-[#ead2cb] hover:text-[#24180a] md:bg-transparent"}`}>
                     {item.label}
                   </button>
                 ))}
@@ -423,7 +429,7 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
                       <span>Clientes</span>
                       <ChevronDown className="ml-auto size-4 -rotate-90 transition-transform group-open:rotate-0" aria-hidden="true" />
                     </summary>
-                    <div className="flex gap-1 pl-2 md:flex-col">
+                    <div className="flex flex-wrap gap-1 pl-2 md:flex-col">
                       {clientItems.map(({ label: clientLabel, icon: ClientIcon }) => (
                         <button key={clientLabel} type="button" aria-current={(clientLabel === "Listagem" && section === "clients") || (clientLabel === "Aniversários" && section === "birthdays") || (clientLabel === "Sumidos" && section === "absent") || (clientLabel === "Fidelidade" && section === "loyalty") ? "page" : undefined} onClick={clientLabel === "Listagem" ? () => { setClientCode(""); setClientsVersion((version) => version + 1); setSection("clients"); } : clientLabel === "Aniversários" ? () => setSection("birthdays") : clientLabel === "Sumidos" ? () => setSection("absent") : clientLabel === "Fidelidade" ? () => setSection("loyalty") : undefined} className={`flex shrink-0 items-center gap-2 rounded-md px-2 py-2.5 text-left text-xs transition ${(clientLabel === "Listagem" && section === "clients") || (clientLabel === "Aniversários" && section === "birthdays") || (clientLabel === "Sumidos" && section === "absent") || (clientLabel === "Fidelidade" && section === "loyalty") ? "bg-[#704a1c] font-semibold text-white" : "text-[#49351d] hover:bg-[#ead2cb] hover:text-[#24180a]"}`}>
                           <ClientIcon className="size-4 shrink-0" />
@@ -439,7 +445,7 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
                     <span>Serviços</span>
                     <ChevronDown className="ml-auto size-4 -rotate-90 transition-transform group-open:rotate-0" aria-hidden="true" />
                   </summary>
-                  <div className="flex gap-1 pl-2 md:flex-col">
+                  <div className="flex flex-wrap gap-1 pl-2 md:flex-col">
                     {[
                       { label: "Listagem", icon: List, section: "services" as const },
                       { label: "Pacotes", icon: Package, section: "packages" as const },
@@ -470,7 +476,7 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
                 <ChevronDown className="ml-auto size-4 -rotate-90 transition-transform group-open:rotate-0" aria-hidden="true" />
               </summary>
               {reminderStatusError && <p role="alert" className="px-2 text-xs text-red-800">{reminderStatusError} <button type="button" className="underline" onClick={() => void refreshTodayReminder()}>Tentar novamente</button></p>}
-              <div className="flex gap-1 pl-2 md:flex-col">
+              <div className="flex flex-wrap gap-1 pl-2 md:flex-col">
                 <button type="button" aria-current={section === "register-reminders" ? "page" : undefined} onClick={() => setSection("register-reminders")} className={`flex shrink-0 items-center gap-2 rounded-md px-2 py-2.5 text-left text-xs transition ${section === "register-reminders" ? "bg-[#704a1c] font-semibold text-white" : "text-[#49351d] hover:bg-[#ead2cb] hover:text-[#24180a]"}`}>
                   <Plus className="size-4 shrink-0" />
                   <span>Cadastrar lembretes</span>
@@ -481,13 +487,18 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
               <Boxes className="size-4 shrink-0" aria-hidden="true" />
               <span>Estoque</span>
             </button>
+            <button type="button" onClick={() => { setMessagesVisited(true); setSection("automatic-messages"); }} aria-current={section === "automatic-messages" ? "page" : undefined} className={`flex shrink-0 items-center gap-2 rounded-md px-2 py-2.5 text-left text-xs font-semibold transition ${section === "automatic-messages" ? "bg-[#704a1c] text-white" : "text-[#3d2b13] hover:bg-[#ead2cb]"}`}>
+              <MessageCircle className="size-4 shrink-0" aria-hidden="true" />
+              <span>Mensagens automáticas</span>
+            </button>
           </nav>
           <Link href="/administracao/painel" className="hidden border-t border-[#795019]/20 px-3 py-3 text-center text-[11px] text-[#49351d] hover:text-[#24180a] md:block">
             Voltar à administração
           </Link>
         </aside>
 
-        {section === "availability" ? (
+        {messagesVisited && <div hidden={section !== "automatic-messages"} className={section === "automatic-messages" ? "min-w-0 flex-1" : "hidden"}><AutomaticMessages demoMode={demoMode} onDemoSaved={(message) => { if (message.kind === "after_booking") demoAfterBookingTemplate.current = message.content; }} /></div>}
+        {section === "automatic-messages" ? null : section === "availability" ? (
           selectedDate ? <AvailableTimesPanel date={selectedDate} moonBath={availabilityMoonBath} demoMode={demoMode} demoAppointments={demoMode ? appointments : undefined} demoBlocks={demoMode ? blocks : undefined} onDateChange={setSelectedDate} /> : <p role="status" className="p-6 text-sm">Carregando data...</p>
         ) : demoMode && section !== "calendar" && section !== "stock" && section !== "clients" ? (
           <section className="min-w-0 flex-1 p-6" role="status">Esta seção ainda não está disponível na prévia local.</section>
@@ -657,7 +668,7 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
           editing={appointment.editing}
           onBlockSaved={() => void loadBlocks()}
           onClose={() => setAppointment(null)}
-          onSaved={(date, simulated) => {
+          onSaved={(date, simulated, savedId) => {
             const [year, month, day] = date.split("-").map(Number);
             setSelectedDate(new Date(year, month - 1, day));
             setClientsVersion((version) => version + 1);
@@ -667,9 +678,11 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
               setDemoNotice("Agendamento simulado na prévia. Nenhum dado real foi alterado.");
             }
             else if (!demoMode) void loadAppointments();
+            setSavedAppointmentMessage({ savedId, simulated });
           }}
         />
       )}
+      {!appointment && savedAppointmentMessage && <AfterBookingMessage savedId={savedAppointmentMessage.savedId} simulated={savedAppointmentMessage.simulated} demoTemplate={demoAfterBookingTemplate.current} onClose={() => setSavedAppointmentMessage(null)} />}
       {blockDate && <BlockDialog date={localDateString(blockDate)} onSaved={() => void loadBlocks()} onClose={() => setBlockDate(null)} />}
     </main>
   );

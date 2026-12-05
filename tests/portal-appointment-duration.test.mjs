@@ -47,11 +47,12 @@ async function submit({ minutes, moonBath, confirmResult = true, editing = true,
   const confirmations = [];
   const requests = [];
   const saved = [];
+  const savedIds = [];
   const simulated = [];
   globalThis.window = { confirm: (message) => { confirmations.push(message); return confirmResult; } };
   globalThis.fetch = async (_url, options) => {
     requests.push({ method: options.method, body: JSON.parse(options.body) });
-    return { ok: true, json: async () => ({}) };
+    return { ok: true, json: async () => ({ id: "appointment-id" }) };
   };
   globalThis.FormData = class {
     get(name) { return { customerName: "Cliente", date: "2026-11-29", time: "08:00", moonBath }[name] ?? null; }
@@ -62,7 +63,7 @@ async function submit({ minutes, moonBath, confirmResult = true, editing = true,
     const props = {
       date: "2026-11-29", time: "08:00", onClose() {}, onBlockSaved() {},
       demoMode,
-      onSaved: (date, appointment) => { saved.push(date); if (appointment) simulated.push(appointment); },
+      onSaved: (date, appointment, id) => { saved.push(date); if (appointment) simulated.push(appointment); if (id) savedIds.push(id); },
       ...(editing ? { editing: { id: "appointment-id", durationMinutes: minutes, moonBath: moonBath === "yes", services: [], depositCents } } : {}),
     };
     const render = () => { stateIndex = 0; return AppointmentDialog(props); };
@@ -90,7 +91,7 @@ async function submit({ minutes, moonBath, confirmResult = true, editing = true,
     const form = findElement(tree, (element) => element.type === "form");
     assert.ok(form);
     await form.props.onSubmit({ preventDefault() {}, currentTarget: {} });
-    return { confirmations, requests, saved, simulated };
+    return { confirmations, requests, saved, savedIds, simulated };
   } finally {
     Object.assign(globalThis, original);
   }
@@ -117,11 +118,13 @@ test("menos de 90 minutos com banho de lua exige confirmação antes de salvar",
   assert.equal(confirmed.requests[0].body.durationMinutes, 75);
   assert.equal(confirmed.requests[0].body.moonBath, true);
   assert.equal(confirmed.saved.length, 1);
+  assert.deepEqual(confirmed.savedIds, ["appointment-id"]);
 
   const created = await submit({ minutes: 60, moonBath: "yes", editing: false });
   assert.equal(created.confirmations.length, 1);
   assert.equal(created.requests[0].method, "POST");
   assert.equal(created.requests[0].body.durationMinutes, 60);
+  assert.deepEqual(created.savedIds, ["appointment-id"]);
 });
 
 test("sinal fica fechado e o valor é preservado ao salvar ou fechar o seletor", async () => {

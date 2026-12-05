@@ -36,8 +36,10 @@ export default function MonthCalendar({ selectedDate, appointments, blocks, onDa
               return appointmentStart < Date.parse(`${end}:00Z`) && appointmentStart + appointment.durationMinutes * 60000 > Date.parse(`${start}:00Z`);
             });
             return (
-              <article key={day} aria-label={`Dia ${date.toLocaleDateString("pt-BR")}`} className={`min-h-32 min-w-0 border-b border-r border-[#dedede] p-1.5 ${day === localDateString(selectedDate) ? "bg-[#fffdf0]" : "bg-white"}`}>
-                <button type="button" aria-label={`Abrir dia ${date.toLocaleDateString("pt-BR")}`} onClick={() => onDay(date)} className="mb-1 rounded px-2 py-1 text-xs font-bold hover:bg-[#e2f4f1] focus-visible:outline focus-visible:outline-2">{date.getDate()}</button>
+              <article key={day} aria-label={`Dia ${date.toLocaleDateString("pt-BR")}`} onClick={(event) => {
+                if (!(event.target instanceof Element) || !event.target.closest("button")) onDay(date);
+              }} className={`min-h-32 min-w-0 cursor-pointer border-b border-r border-[#dedede] p-1.5 ${day === localDateString(selectedDate) ? "bg-[#fffdf0]" : "bg-white"}`}>
+                <button type="button" aria-label={`Abrir dia ${date.toLocaleDateString("pt-BR")}`} onClick={() => onDay(date)} className="mb-1 min-h-11 min-w-11 rounded px-2 py-1 text-xs font-bold hover:bg-[#e2f4f1] focus-visible:outline focus-visible:outline-2">{date.getDate()}</button>
                 <div className="space-y-1">
                   {dayBlocks.map((block) => (
                     <div key={block.id} title={block.reason || "Horário bloqueado"} className="rounded border border-[#8c8c8c] bg-[#b6b6b6] px-1 py-1 text-center text-[10px] font-bold leading-tight text-[#222]">
