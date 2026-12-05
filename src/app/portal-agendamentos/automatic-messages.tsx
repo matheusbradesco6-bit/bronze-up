@@ -149,7 +149,9 @@ export default function AutomaticMessages({ demoMode, onDemoSaved }: { demoMode:
             {automaticMessageTypes.map(({ key, label }) => (
               <div key={key} className="min-w-0 w-full rounded-lg border border-[#dedede] bg-[#fafafa] p-3 sm:p-4">
                 <label htmlFor={`message-${key}`} className="block text-sm font-semibold text-[#3d2b13]">{label}</label>
-                {key === "after_booking" && <p className="mt-1 text-sm text-[#66563f]">Use os quatro marcadores no texto: {"{nome}"}, {"{data}"}, {"{horario}"} e {"{protocolo}"}. Eles serão preenchidos ao salvar um agendamento.</p>}
+                {key === "after_booking"
+                  ? <p className="mt-1 text-sm text-[#66563f]">Use os quatro marcadores no texto: {"{nome}"}, {"{data}"}, {"{horario}"} e {"{protocolo}"}. Eles serão preenchidos ao salvar um agendamento.</p>
+                  : <p className="mt-1 text-sm text-[#66563f]">Inclua {"{nome}"} no texto para personalizar a mensagem ao copiar. Você também pode usar {"{data}"}, {"{horario}"} e {"{protocolo}"}.</p>}
                 <textarea
                   id={`message-${key}`}
                   ref={(element) => { textareas.current[key] = element; }}

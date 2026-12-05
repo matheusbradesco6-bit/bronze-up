@@ -1,5 +1,6 @@
 import type { SkinType } from "./portal-client";
 import type { PackageSession } from "./portal-package-session";
+import type { AutomaticMessageStatus } from "./automatic-message";
 
 export type PortalAppointment = {
   id: string;
@@ -13,6 +14,7 @@ export type PortalAppointment = {
   services: { id: string; name: string }[];
   notes?: string;
   packageSession?: PackageSession | null;
+  messageStatus?: AutomaticMessageStatus;
 };
 
 export type PortalAppointmentDetail = PortalAppointment & {

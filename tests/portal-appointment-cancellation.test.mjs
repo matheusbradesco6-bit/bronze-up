@@ -10,12 +10,16 @@ const packageSource = readFileSync(new URL("../src/app/portal-agendamentos/porta
 const packageCode = ts.transpileModule(packageSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const packageModule = { exports: {} };
 new Function("require", "module", "exports", packageCode)(require, packageModule, packageModule.exports);
+const messageSource = readFileSync(new URL("../src/app/portal-agendamentos/automatic-message.ts", import.meta.url), "utf8");
+const messageCode = ts.transpileModule(messageSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+const messageModule = { exports: {} };
+new Function("require", "module", "exports", messageCode)(require, messageModule, messageModule.exports);
 const source = readFileSync(new URL("../src/app/api/portal-agendamentos/route.ts", import.meta.url), "utf8");
 const code = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 const loadedModule = { exports: {} };
-const localRequire = (name) => name === "@/lib/database" ? { getDatabaseClient: () => database } : name === "@/app/portal-agendamentos/portal-package-session" ? packageModule.exports : require(name);
+const localRequire = (name) => name === "@/lib/database" ? { getDatabaseClient: () => database } : name === "@/app/portal-agendamentos/portal-package-session" ? packageModule.exports : name === "@/app/portal-agendamentos/automatic-message" ? messageModule.exports : require(name);
 new Function("require", "module", "exports", code)(localRequire, loadedModule, loadedModule.exports);
 const { DELETE } = loadedModule.exports;
 const id = "11111111-1111-4111-8111-111111111111";

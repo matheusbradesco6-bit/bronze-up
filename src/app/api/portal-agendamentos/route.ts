@@ -4,6 +4,7 @@ import { getDatabaseClient } from "@/lib/database";
 import type { PortalAppointment } from "@/app/portal-agendamentos/portal-appointment";
 import { nextPackageSession, validPackageSession, type PackageSession } from "@/app/portal-agendamentos/portal-package-session";
 import type { PackageItem } from "@/app/portal-agendamentos/portal-package";
+import { emptyAutomaticMessageStatus, type AutomaticMessageStatus } from "@/app/portal-agendamentos/automatic-message";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,6 +21,7 @@ type Row = {
   services: { id: string; name: string }[];
   notes?: string;
   package_session?: PackageSession | null;
+  automatic_message_status?: AutomaticMessageStatus;
 };
 
 type BlockConflict = {
@@ -53,7 +55,7 @@ function isBlockConflict(value: unknown): value is BlockConflict {
 
 function mapRow(row: Row): PortalAppointment {
   if (row.package_session != null && !validPackageSession(row.package_session)) throw new Error("Sessão de pacote inválida.");
-  return { id: row.id, customerName: row.customer_name, companionName: row.companion_name ?? null, date: row.appointment_date, time: row.appointment_time.slice(0, 5), durationMinutes: row.duration_minutes, moonBath: row.moon_bath, depositCents: row.deposit_cents ?? null, services: row.services, notes: row.notes ?? "", packageSession: row.package_session ?? null };
+  return { id: row.id, customerName: row.customer_name, companionName: row.companion_name ?? null, date: row.appointment_date, time: row.appointment_time.slice(0, 5), durationMinutes: row.duration_minutes, moonBath: row.moon_bath, depositCents: row.deposit_cents ?? null, services: row.services, notes: row.notes ?? "", packageSession: row.package_session ?? null, messageStatus: row.automatic_message_status ?? emptyAutomaticMessageStatus() };
 }
 
 const validId = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
@@ -74,7 +76,7 @@ export async function GET(request: Request) {
     if (id !== null) {
       if (!validId(id)) return NextResponse.json({ error: "Agendamento inválido." }, { status: 400 });
       const [row] = await sql<(Row & { client_id: string | null; customer_phone: string; customer_email: string; customer_birth_date: string | null; skin_type: string | null; notes: string; companion_phone: string | null; companion_email: string | null; companion_birth_date: string | null; deposit_cents: number | null })[]>`
-        select a.id, a.client_id, coalesce(c.name, a.customer_name) as customer_name, companion.name as companion_name, companion.phone as companion_phone, companion.email as companion_email, companion.birth_date::text as companion_birth_date, a.appointment_date::text, a.appointment_time::text, a.duration_minutes, a.moon_bath, a.deposit_cents, a.services, a.package_session,
+        select a.id, a.client_id, coalesce(c.name, a.customer_name) as customer_name, companion.name as companion_name, companion.phone as companion_phone, companion.email as companion_email, companion.birth_date::text as companion_birth_date, a.appointment_date::text, a.appointment_time::text, a.duration_minutes, a.moon_bath, a.deposit_cents, a.services, a.package_session, a.automatic_message_status,
           coalesce(c.phone, a.customer_phone) as customer_phone, coalesce(c.email, a.customer_email) as customer_email,
           (case when c.id is not null then c.birth_date else a.customer_birth_date end)::text as customer_birth_date, c.skin_type, a.notes
         from public.portal_appointments a left join public.portal_clients c on c.id = a.client_id
@@ -82,7 +84,7 @@ export async function GET(request: Request) {
       if (!row) return NextResponse.json({ error: "Agendamento não encontrado." }, { status: 404 });
       return NextResponse.json({ appointment: { ...mapRow(row), clientId: row.client_id, phone: row.customer_phone, email: row.customer_email, birthDate: row.customer_birth_date, skinType: row.skin_type ?? null, notes: row.notes, depositCents: row.deposit_cents, companion: row.companion_name !== null && row.companion_name !== undefined ? { name: row.companion_name, phone: row.companion_phone, email: row.companion_email, birthDate: row.companion_birth_date } : null } }, { headers: { "Cache-Control": "no-store" } });
     }
-    const rows = await sql<Row[]>`select a.id, a.customer_name, companion.name as companion_name, a.appointment_date::text, a.appointment_time::text, a.duration_minutes, a.moon_bath, a.deposit_cents, a.services, a.notes, a.package_session from public.portal_appointments a left join public.portal_clients companion on companion.id = a.companion_client_id order by a.appointment_date, a.appointment_time, a.id`;
+    const rows = await sql<Row[]>`select a.id, a.customer_name, companion.name as companion_name, a.appointment_date::text, a.appointment_time::text, a.duration_minutes, a.moon_bath, a.deposit_cents, a.services, a.notes, a.package_session, a.automatic_message_status from public.portal_appointments a left join public.portal_clients companion on companion.id = a.companion_client_id order by a.appointment_date, a.appointment_time, a.id`;
     return NextResponse.json({ appointments: rows.map(mapRow) }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Falha ao carregar agendamentos do portal:", error);

@@ -26,6 +26,7 @@ import MonthCalendar from "./month-calendar";
 import { appointmentCustomerNames, appointmentDepositText, endTime, localDateString, type PortalAppointment, type PortalAppointmentDetail } from "./portal-appointment";
 import type { PortalBlock } from "./portal-block";
 import { simulatedClientProfiles } from "./portal-client";
+import { emptyAutomaticMessages, emptyAutomaticMessageStatus, isAutomaticMessageStatus, type AutomaticMessageKey } from "./automatic-message";
 import { calendarHours } from "./calendar-hours";
 import { shiftCalendarDate, type CalendarView } from "./calendar-date";
 import "./calendar-mobile.css";
@@ -49,6 +50,7 @@ import {
   UserRoundX,
   UsersRound,
 } from "lucide-react";
+import AppointmentMessageActions from "./appointment-message-actions";
 
 const menuItems = [
   { label: "Clientes", icon: UsersRound },
@@ -83,7 +85,7 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
   const [availableTimesOpen, setAvailableTimesOpen] = useState(false);
   const [availabilityMoonBath, setAvailabilityMoonBath] = useState(false);
   const [messagesVisited, setMessagesVisited] = useState(false);
-  const demoAfterBookingTemplate = useRef("");
+  const demoMessages = useRef(emptyAutomaticMessages());
   const [savedAppointmentMessage, setSavedAppointmentMessage] = useState<{ savedId?: string; simulated?: PortalAppointmentDetail; messageAppointment?: unknown } | null>(null);
   const [section, setSection] = useState<"calendar" | "availability" | "list" | "blocks" | "clients" | "birthdays" | "absent" | "loyalty" | "services" | "packages" | "reminders" | "register-reminders" | "stock" | "automatic-messages">("calendar");
   const isReminderSection = section === "reminders" || section === "register-reminders";
@@ -210,6 +212,34 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
       if (!signal?.aborted && loadId === appointmentLoadId.current) setLoadingAppointments(false);
     }
   }, []);
+
+  const updateAppointmentMessageStatus = useCallback(async (id: string, kind: AutomaticMessageKey, sent: boolean) => {
+    if (demoMode) {
+      const current = simulatedAppointments.current[id];
+      if (current) simulatedAppointments.current[id] = { ...current, messageStatus: { ...(current.messageStatus ?? emptyAutomaticMessageStatus()), [kind]: sent } };
+      setAppointments((items) => items.map((item) => item.id === id
+        ? { ...item, messageStatus: { ...(item.messageStatus ?? emptyAutomaticMessageStatus()), [kind]: sent } }
+        : item));
+      setDemoNotice("Checklist simulado atualizado nesta prévia; nenhum dado real foi alterado.");
+      return;
+    }
+    const response = await fetch("/api/portal-agendamentos/mensagens", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, kind, sent }),
+    });
+    const result: unknown = await response.json();
+    if (!response.ok) {
+      const message = typeof result === "object" && result !== null && "error" in result && typeof result.error === "string"
+        ? result.error : "Não foi possível salvar o checklist.";
+      throw new Error(message);
+    }
+    if (typeof result !== "object" || result === null || !("messageStatus" in result) || !isAutomaticMessageStatus(result.messageStatus)) {
+      throw new Error("Resposta inválida ao salvar o checklist.");
+    }
+    const messageStatus = result.messageStatus;
+    setAppointments((items) => items.map((item) => item.id === id ? { ...item, messageStatus } : item));
+  }, [demoMode]);
 
   async function cancelAppointment(item: PortalAppointment) {
     if (demoMode) {
@@ -497,7 +527,7 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
           </Link>
         </aside>
 
-        {messagesVisited && <div hidden={section !== "automatic-messages"} className={section === "automatic-messages" ? "min-w-0 flex-1" : "hidden"}><AutomaticMessages demoMode={demoMode} onDemoSaved={(message) => { if (message.kind === "after_booking") demoAfterBookingTemplate.current = message.content; }} /></div>}
+        {messagesVisited && <div hidden={section !== "automatic-messages"} className={section === "automatic-messages" ? "min-w-0 flex-1" : "hidden"}><AutomaticMessages demoMode={demoMode} onDemoSaved={(message) => { demoMessages.current[message.kind] = message; }} /></div>}
         {section === "automatic-messages" ? null : section === "availability" ? (
           selectedDate ? <AvailableTimesPanel date={selectedDate} moonBath={availabilityMoonBath} demoMode={demoMode} demoAppointments={demoMode ? appointments : undefined} demoBlocks={demoMode ? blocks : undefined} onDateChange={setSelectedDate} /> : <p role="status" className="p-6 text-sm">Carregando data...</p>
         ) : demoMode && section !== "calendar" && section !== "stock" && section !== "clients" ? (
@@ -583,6 +613,7 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
                         <p className="break-words text-[#685747]">{item.services.map((service) => service.name).join(", ")}</p>
                         <p className="text-[#685747]">Banho de lua: {item.moonBath === null ? "Não informado" : item.moonBath ? "Sim" : "Não"}</p>
                         {item.depositCents != null && <p className="text-[#685747]">{appointmentDepositText(item.depositCents)}.</p>}
+                        <AppointmentMessageActions appointment={item} onStatusChange={updateAppointmentMessageStatus} demoMessages={demoMode ? demoMessages.current : undefined} />
                       </div>
                       <div className="flex shrink-0 gap-1">
                         <button type="button" aria-label={`Cancelar agendamento de ${item.customerName}, ${item.date} às ${item.time}`} disabled={cancelingAppointment} onClick={() => void cancelAppointment(item)} className="grid size-11 shrink-0 place-items-center rounded-md text-lg font-bold text-[#793544] hover:bg-[#fbd7e8] disabled:opacity-50">×</button>
@@ -617,8 +648,8 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
                 Bronze Up · Agenda
               </div>
               {selectedDate && <>
-                <MachineCalendar date={selectedDate} appointments={appointments} blocks={blocks} blocksUnavailable={loadingBlocks || !!blocksError} suggestionsUnavailable={loadingAppointments || !!appointmentError || loadingBlocks || !!blocksError} now={suggestionsNow} onSlot={(date, time) => setAppointment({ date, time })} canceling={cancelingAppointment} onCancel={(item) => void cancelAppointment(item)} onEdit={(item) => void editAppointment(item.id)} />
-                <OtherAppointments date={selectedDate} appointments={appointments} canceling={cancelingAppointment} onCancel={(item) => void cancelAppointment(item)} onEdit={(item) => void editAppointment(item.id)} />
+                <MachineCalendar date={selectedDate} appointments={appointments} blocks={blocks} blocksUnavailable={loadingBlocks || !!blocksError} suggestionsUnavailable={loadingAppointments || !!appointmentError || loadingBlocks || !!blocksError} now={suggestionsNow} onSlot={(date, time) => setAppointment({ date, time })} canceling={cancelingAppointment} onCancel={(item) => void cancelAppointment(item)} onEdit={(item) => void editAppointment(item.id)} onMessageStatusChange={updateAppointmentMessageStatus} demoMessages={demoMode ? demoMessages.current : undefined} />
+                <OtherAppointments date={selectedDate} appointments={appointments} canceling={cancelingAppointment} onCancel={(item) => void cancelAppointment(item)} onEdit={(item) => void editAppointment(item.id)} onMessageStatusChange={updateAppointmentMessageStatus} demoMessages={demoMode ? demoMessages.current : undefined} />
               </>}
             </div>
           </div>
@@ -646,8 +677,8 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
                               <div className={`flex h-[42px] items-center justify-center border-b border-[#dedede] bg-[#f4f4f4] text-xs capitalize text-[#555] ${isSelected ? "font-bold" : ""}`}>
                                 {weekdays[date.getDay()]} {date.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}
                               </div>
-                              <MachineCalendar date={date} appointments={appointments} blocks={blocks} blocksUnavailable={loadingBlocks || !!blocksError} suggestionsUnavailable={loadingAppointments || !!appointmentError || loadingBlocks || !!blocksError} now={suggestionsNow} onSlot={(slotDate, time) => setAppointment({ date: slotDate, time })} canceling={cancelingAppointment} onCancel={(item) => void cancelAppointment(item)} onEdit={(item) => void editAppointment(item.id)} />
-                              <OtherAppointments date={date} appointments={appointments} canceling={cancelingAppointment} onCancel={(item) => void cancelAppointment(item)} onEdit={(item) => void editAppointment(item.id)} />
+                              <MachineCalendar date={date} appointments={appointments} blocks={blocks} blocksUnavailable={loadingBlocks || !!blocksError} suggestionsUnavailable={loadingAppointments || !!appointmentError || loadingBlocks || !!blocksError} now={suggestionsNow} onSlot={(slotDate, time) => setAppointment({ date: slotDate, time })} canceling={cancelingAppointment} onCancel={(item) => void cancelAppointment(item)} onEdit={(item) => void editAppointment(item.id)} onMessageStatusChange={updateAppointmentMessageStatus} demoMessages={demoMode ? demoMessages.current : undefined} />
+                              <OtherAppointments date={date} appointments={appointments} canceling={cancelingAppointment} onCancel={(item) => void cancelAppointment(item)} onEdit={(item) => void editAppointment(item.id)} onMessageStatusChange={updateAppointmentMessageStatus} demoMessages={demoMode ? demoMessages.current : undefined} />
                             </div>
                           );
                         })}
@@ -682,7 +713,7 @@ export default function BookingPortal({ demoMode = false }: { demoMode?: boolean
           }}
         />
       )}
-      {!appointment && savedAppointmentMessage && <AfterBookingMessage savedId={savedAppointmentMessage.savedId} simulated={savedAppointmentMessage.simulated} savedAppointment={savedAppointmentMessage.messageAppointment} demoTemplate={demoAfterBookingTemplate.current} onClose={() => setSavedAppointmentMessage(null)} />}
+      {!appointment && savedAppointmentMessage && <AfterBookingMessage savedId={savedAppointmentMessage.savedId} simulated={savedAppointmentMessage.simulated} savedAppointment={savedAppointmentMessage.messageAppointment} demoTemplate={demoMessages.current.after_booking.content} onClose={() => setSavedAppointmentMessage(null)} />}
       {blockDate && <BlockDialog date={localDateString(blockDate)} onSaved={() => void loadBlocks()} onClose={() => setBlockDate(null)} />}
     </main>
   );

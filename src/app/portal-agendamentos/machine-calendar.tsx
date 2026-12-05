@@ -9,6 +9,8 @@ import { calendarEndMinutes, calendarHours, calendarStartMinutes } from "./calen
 import CancelAppointmentButton from "./cancel-appointment-button";
 import EditAppointmentButton from "./edit-appointment-button";
 import { packageSessionText } from "./portal-package-session";
+import AppointmentMessageActions from "./appointment-message-actions";
+import type { AutomaticMessage, AutomaticMessageKey } from "./automatic-message";
 
 const quarterHours = [0, 15, 30, 45];
 const machines: { id: Machine; name: string; color: string }[] = [
@@ -16,7 +18,7 @@ const machines: { id: Machine; name: string; color: string }[] = [
   { id: "fiorini", name: "Fiorini", color: "bg-gradient-to-r from-[#e7b650] via-[#ffe18a] to-[#e7b650] text-[#533b0d]" },
 ];
 
-export function MachineCalendar({ date, appointments, blocks, blocksUnavailable, suggestionsUnavailable, now, onSlot, canceling, onCancel, onEdit }: { date: Date; appointments: PortalAppointment[]; blocks: PortalBlock[]; blocksUnavailable: boolean; suggestionsUnavailable: boolean; now: Date; onSlot: (date: Date, time: string) => void; canceling: boolean; onCancel: (appointment: PortalAppointment) => void; onEdit: (appointment: PortalAppointment) => void }) {
+export function MachineCalendar({ date, appointments, blocks, blocksUnavailable, suggestionsUnavailable, now, onSlot, canceling, onCancel, onEdit, onMessageStatusChange, demoMessages }: { date: Date; appointments: PortalAppointment[]; blocks: PortalBlock[]; blocksUnavailable: boolean; suggestionsUnavailable: boolean; now: Date; onSlot: (date: Date, time: string) => void; canceling: boolean; onCancel: (appointment: PortalAppointment) => void; onEdit: (appointment: PortalAppointment) => void; onMessageStatusChange: (id: string, kind: AutomaticMessageKey, sent: boolean) => Promise<void>; demoMessages?: Record<AutomaticMessageKey, AutomaticMessage> }) {
   const dateString = localDateString(date);
   const suggestions = useMemo(() => {
     if (suggestionsUnavailable) return null;
@@ -72,7 +74,7 @@ export function MachineCalendar({ date, appointments, blocks, blocksUnavailable,
                 })}
               </div>
             ))}
-            <CalendarAppointments date={date} appointments={appointments} machine={machine.id} canceling={canceling} onCancel={onCancel} onEdit={onEdit} />
+            <CalendarAppointments date={date} appointments={appointments} machine={machine.id} canceling={canceling} onCancel={onCancel} onEdit={onEdit} onMessageStatusChange={onMessageStatusChange} demoMessages={demoMessages} />
             <div className="pointer-events-none absolute inset-0">
               {intervals.filter(({ block }) => !block.allDay).map(({ block, start, end }) => (
                 <div key={block.id} title={block.reason || undefined} aria-label={block.reason ? `Horário bloqueado: ${block.reason}` : "Horário bloqueado"} className="absolute inset-x-0 flex items-center justify-center overflow-hidden rounded border border-[#8c8c8c] bg-[#b6b6b6] px-1 text-center text-xs font-bold leading-tight text-[#222]" style={{ top: `calc(${(Math.max(start, calendarStartMinutes) - calendarStartMinutes) / 15} * var(--quarter-height))`, height: `calc(${(Math.min(end, calendarEndMinutes) - Math.max(start, calendarStartMinutes)) / 15} * var(--quarter-height))` }}>
@@ -93,7 +95,7 @@ export function MachineCalendar({ date, appointments, blocks, blocksUnavailable,
   );
 }
 
-export function OtherAppointments({ date, appointments, canceling, onCancel, onEdit }: { date: Date; appointments: PortalAppointment[]; canceling: boolean; onCancel: (appointment: PortalAppointment) => void; onEdit: (appointment: PortalAppointment) => void }) {
+export function OtherAppointments({ date, appointments, canceling, onCancel, onEdit, onMessageStatusChange, demoMessages }: { date: Date; appointments: PortalAppointment[]; canceling: boolean; onCancel: (appointment: PortalAppointment) => void; onEdit: (appointment: PortalAppointment) => void; onMessageStatusChange: (id: string, kind: AutomaticMessageKey, sent: boolean) => Promise<void>; demoMessages?: Record<AutomaticMessageKey, AutomaticMessage> }) {
   const others = appointments.filter((appointment) => appointment.date === localDateString(date) && appointmentMachines(appointment).length === 0);
   if (!others.length) return null;
   return (
@@ -111,6 +113,7 @@ export function OtherAppointments({ date, appointments, canceling, onCancel, onE
             {appointment.packageSession && <p>{packageSessionText(appointment.packageSession)}</p>}
             {appointment.depositCents != null && <p className="font-semibold">{appointmentDepositText(appointment.depositCents)}</p>}
             {appointment.notes && <p className="break-words italic">Obs.: {appointment.notes}</p>}
+            <AppointmentMessageActions appointment={appointment} onStatusChange={onMessageStatusChange} demoMessages={demoMessages} />
           </li>
         ))}
       </ul>
