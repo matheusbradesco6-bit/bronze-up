@@ -19,6 +19,8 @@ const images: GalleryImage[] = [
   { src: "/images/bronze-up/resultado-galeria-02.png", alt: "Resultado de bronzeamento nas costas" },
   { src: "/images/bronze-up/resultado-galeria-03.png", alt: "Resultado de bronzeamento com marcas nas costas" },
   { src: "/images/bronze-up/resultado-galeria-04.png", alt: "Resultado de bronzeamento no ombro" },
+  { src: "/images/bronze-up/resultado-galeria-05.png", alt: "Resultado de bronzeamento com marcas na pele", fit: "contain" },
+  { src: "/images/bronze-up/resultado-galeria-06.png", alt: "Resultado de bronzeamento com marcas de biquíni" },
 ];
 
 export function GalleryMarqueeSection() {
