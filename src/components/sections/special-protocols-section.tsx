@@ -13,14 +13,16 @@ const technologySlots = [
 		image: "/images/bronze-up/realce-beleza-autoestima.jpg",
 	},
 	{
-		title: "Marquinhas personalizadas",
-		text: "Um acabamento pensado para valorizar suas curvas e destacar a marquinha de acordo com suas preferências.",
+		title: "",
+		text: "",
 		image: "/images/bronze-up/marquinhas-personalizadas.jpg",
+		alt: "Marquinhas personalizadas",
 	},
 	{
-		title: "Experiência de autocuidado",
-		text: "Um momento dedicado exclusivamente a você, em um ambiente climatizado, sofisticado e acolhedor.",
+		title: "",
+		text: "",
 		image: "/images/bronze-up/experiencia-autocuidado.jpg",
+		alt: "Experiência de autocuidado",
 	},
 ];
 
@@ -45,17 +47,21 @@ export function SpecialProtocolsSection() {
 									{slot.image ? (
 										<img
 											src={slot.image}
-											alt={slot.title}
+											alt={"alt" in slot ? slot.alt : slot.title}
 											className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-110"
 										/>
 									) : null}
 								</div>
-								<p className="mt-5 text-base font-semibold italic text-[#d5a978]">
-									{slot.title}
-								</p>
-								<p className="mt-3 text-sm leading-6 text-[#666]">
-									{slot.text}
-								</p>
+								{slot.title && (
+									<p className="mt-5 text-base font-semibold italic text-[#d5a978]">
+										{slot.title}
+									</p>
+								)}
+								{slot.text && (
+									<p className="mt-3 text-sm leading-6 text-[#666]">
+										{slot.text}
+									</p>
+								)}
 							</div>
 						))}
 					</div>
