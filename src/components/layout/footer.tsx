@@ -12,7 +12,7 @@ export function Footer() {
   return <footer className="header-champagne-texture border-t border-[#d3c1a4] py-12 text-[#3b2a20]">
     <Container>
       <div className="grid gap-10 md:grid-cols-3 items-start">
-        <div><Link href="/" aria-label="Bronze Up — voltar para a homepage"><Image src="/images/bronze-up/logo-bronze-up-novo.png" alt="Bronze Up — Bronzeamento Artificial" width={1999} height={787} className="h-auto w-56 sm:w-72 lg:w-80 drop-shadow-[0_0_14px_rgba(193,139,45,.25)] -mt-4 sm:-mt-8 cursor-pointer hover:opacity-80 transition-opacity" /></Link><p className={cn("mt-4 max-w-sm text-sm leading-6", goldGlossTextClass)}>MAIS DO QUE UM BRONZE, UMA EXPERIÊNCIA DE CUIDADO, BELEZA E CONFIANÇA.</p></div>
+        <div><Link href="/" aria-label="Bronze UP — voltar para a homepage"><Image src="/images/bronze-up/bronze-up-logo-maiusculo.png?v=20261209" alt="Bronze UP — Bronzeamento Artificial" width={1320} height={860} className="h-auto w-56 sm:w-72 lg:w-80 drop-shadow-[0_0_14px_rgba(193,139,45,.25)] -mt-4 sm:-mt-8 cursor-pointer hover:opacity-80 transition-opacity" /></Link><p className={cn("mt-4 max-w-sm text-sm leading-6", goldGlossTextClass)}>MAIS DO QUE UM BRONZE, UMA EXPERIÊNCIA DE CUIDADO, BELEZA E CONFIANÇA.</p></div>
         <div>
           <p className={cn("text-xs font-semibold uppercase tracking-[.2em]", goldGlossTextClass)}>Horário de Funcionamento</p>
           <div className={cn("mt-4 space-y-2 text-sm", goldGlossTextClass)}>
@@ -29,7 +29,7 @@ export function Footer() {
           </div>
         </div>
       </div>
-      <div className={cn("mt-12 flex flex-col gap-2 border-t border-[#d3c1a4] pt-6 text-xs sm:flex-row sm:justify-between", goldGlossTextClass)}><p>© {new Date().getFullYear()} Bronze Up. Todos os direitos reservados.</p><p>Alguns links e conteúdos são provisórios.</p></div>
+      <div className={cn("mt-12 flex flex-col gap-2 border-t border-[#d3c1a4] pt-6 text-xs sm:flex-row sm:justify-between", goldGlossTextClass)}><p>© {new Date().getFullYear()} Bronze UP. Todos os direitos reservados.</p><p>Alguns links e conteúdos são provisórios.</p></div>
     </Container>
   </footer>;
 }
