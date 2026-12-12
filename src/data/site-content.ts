@@ -5,10 +5,11 @@ export const siteConfig = {
   locationDescription: "Nossa clínica está localizada no coração do Parque São Domingos, em um espaço moderno, climatizado e preparado para oferecer uma experiência de bronzeamento com conforto, privacidade e excelência em cada detalhe.",
   address: "Rua Brigadeiro Henrique Fontenelle, 237\n\nSala 2 • Parque São Domingos • São Paulo – SP\n\nCEP 05125-000",
   instagramUrl: "https://www.instagram.com/bronzeupsp/",
+  facebookUrl: "https://www.facebook.com/",
   whatsappUrl: `https://wa.me/5511991335264?text=${encodeURIComponent("Olá, eu vim do site da BRONZE UP e gostaria de saber mais sobre os protocolos de bronzeamento.")}`,
   locationPath: "/localizacao",
   mapsUrl: "https://maps.app.goo.gl/em1ZcMQQr43CiTS58?g_st=iw",
-  mapsEmbedUrl: "https://www.google.com/maps?q=Rua%20Brigadeiro%20Henrique%20Fontenelle%2C%20237%2C%20Parque%20S%C3%A3o%20Domingos%2C%20S%C3%A3o%20Paulo%2C%20SP%2C%2005125-000&output=embed",
+  mapsEmbedUrl: "https://maps.google.com/maps?q=-23.5053529,-46.7403076&z=16&ie=UTF8&iwloc=B&output=embed",
 } as const;
 
 export const hero = {

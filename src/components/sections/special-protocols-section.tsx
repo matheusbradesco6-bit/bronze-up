@@ -13,16 +13,14 @@ const technologySlots = [
 		image: "/images/bronze-up/realce-beleza-autoestima.jpg",
 	},
 	{
-		title: "",
-		text: "",
+		title: "Marquinhas personalizadas",
+		text: "Um acabamento pensado para valorizar suas curvas e destacar a marquinha de acordo com suas preferências.",
 		image: "/images/bronze-up/marquinhas-personalizadas.jpg",
-		alt: "Marquinhas personalizadas",
 	},
 	{
-		title: "",
-		text: "",
+		title: "Experiência de autocuidado",
+		text: "Um momento dedicado exclusivamente a você, em um ambiente climatizado, sofisticado e acolhedor.",
 		image: "/images/bronze-up/experiencia-autocuidado.jpg",
-		alt: "Experiência de autocuidado",
 	},
 ];
 
@@ -47,7 +45,7 @@ export function SpecialProtocolsSection() {
 									{slot.image ? (
 										<img
 											src={slot.image}
-											alt={"alt" in slot ? slot.alt : slot.title}
+											alt={slot.title}
 											className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-110"
 										/>
 									) : null}

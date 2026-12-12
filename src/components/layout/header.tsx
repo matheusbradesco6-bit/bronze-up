@@ -22,7 +22,7 @@ export function Header() {
     <header className={cn("header-champagne-texture sticky top-0 z-50 border-b transition-[border-color,box-shadow] duration-300", scrolled ? "border-white/10 shadow-[0_12px_40px_rgba(0,0,0,.28)]" : "border-white/5")}>
       <Container className={cn("relative flex items-center gap-3 transition-[min-height,padding] duration-300 sm:gap-6", scrolled ? "min-h-12 py-1" : "min-h-20 py-2 sm:min-h-24 sm:py-3")}>
         <Link href="/" aria-label="Bronze UP — homepage" className="shrink-0">
-          <Image src="/images/bronze-up/bronze-up-logo-maiusculo.png?v=20261209" alt="Bronze UP — Bronzeamento Artificial" width={1320} height={860} priority className={cn("h-auto drop-shadow-[0_0_12px_rgba(193,139,45,.32)] transition-[width] duration-300", scrolled ? "w-20 min-[375px]:w-24 sm:w-28 md:w-32 xl:w-36" : "w-20 min-[375px]:w-36 sm:w-44 md:w-52 lg:w-72 xl:w-80")} />
+          <Image src="/images/bronze-up/bronze-up-logo-maiusculo-exata.png?v=20261210c" alt="Bronze UP — Bronzeamento Artificial" width={1320} height={530} priority className={cn("h-auto drop-shadow-[0_0_12px_rgba(193,139,45,.32)] transition-[width] duration-300", scrolled ? "w-20 min-[375px]:w-24 sm:w-28 md:w-32 xl:w-36" : "w-20 min-[375px]:w-36 sm:w-44 md:w-52 lg:w-72 xl:w-80")} />
         </Link>
 
         <nav aria-label="Navegação principal" translate="no" className="notranslate hidden min-w-0 flex-1 justify-center xl:flex">

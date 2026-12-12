@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="860" viewBox="0 0 1320 860">
+  <defs>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f8e9ad"/>
+      <stop offset="0.18" stop-color="#c78a32"/>
+      <stop offset="0.42" stop-color="#fff1b3"/>
+      <stop offset="0.68" stop-color="#d39a43"/>
+      <stop offset="1" stop-color="#9a5d1d"/>
+    </linearGradient>
+  </defs>
+  <text x="660" y="390" fill="url(#gold)" stroke="#7d4a16" stroke-width="2" paint-order="stroke" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="270" font-weight="400" letter-spacing="18">BRONZE</text>
+  <text x="660" y="820" fill="url(#gold)" stroke="#8a551a" stroke-width="2" paint-order="stroke" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="260" font-style="italic" font-weight="400" letter-spacing="12">UP</text>
+</svg>

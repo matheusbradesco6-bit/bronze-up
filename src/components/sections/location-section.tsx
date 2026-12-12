@@ -37,13 +37,13 @@ export function LocationSection() {
             </Button>
           </div>
         </div>
-        <div className="aspect-[16/10] overflow-hidden border border-brown/10 bg-ivory shadow-soft">
+        <div className="relative aspect-[16/10] overflow-hidden border border-brown/10 bg-ivory shadow-soft">
           <iframe
             src={siteConfig.mapsEmbedUrl}
             title="Mapa da localização da Bronze Up"
             loading="lazy"
             referrerPolicy="no-referrer-when-downgrade"
-            className="h-full w-full border-0"
+            className="absolute inset-0 h-full w-full border-0"
             allowFullScreen
           />
         </div>

@@ -13,14 +13,11 @@ interface GalleryImage {
 const images: GalleryImage[] = [
   { src: "/images/bronze-up/protocol-up-gold.png", alt: "Protocolo Up Photon" },
   { src: "/images/bronze-up/galeria-imagem-1.png", alt: "Imagem 1 da galeria Bronze Up" },
-  { src: "/images/bronze-up/protocol-gloss.png", alt: "Protocolo Up Basic" },
-  { src: "/images/bronze-up/resultado-novo-02.png", alt: "Resultado Bronze Up 2" },
-  { src: "/images/bronze-up/resultado-galeria-01.png", alt: "Cliente na clínica Bronze Up" },
   { src: "/images/bronze-up/resultado-galeria-02.png", alt: "Resultado de bronzeamento nas costas" },
   { src: "/images/bronze-up/resultado-galeria-03.png", alt: "Resultado de bronzeamento com marcas nas costas" },
   { src: "/images/bronze-up/resultado-galeria-04.png", alt: "Resultado de bronzeamento no ombro" },
-  { src: "/images/bronze-up/resultado-galeria-05.png", alt: "Resultado de bronzeamento com marcas na pele", fit: "contain" },
-  { src: "/images/bronze-up/resultado-galeria-06.png", alt: "Resultado de bronzeamento com marcas de biquíni" },
+  { src: "/images/bronze-up/resultado-img-6361.jpg", alt: "Resultado de bronzeamento Bronze Up" },
+  { src: "/images/bronze-up/resultado-img-6492.jpg", alt: "Resultado de bronzeamento Bronze Up" },
 ];
 
 export function GalleryMarqueeSection() {
